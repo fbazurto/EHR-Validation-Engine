@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EHR Vital Sign Validation Engine</title>
+<style>
+  /* Page layout and colors */
+  body { font-family: Arial, sans-serif; background: #f4f6f8; color: #1f2933; margin: 0; padding: 24px; }
+  .wrap { max-width: 820px; margin: 0 auto; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .sub { color: #52606d; margin: 0 0 20px; font-size: 14px; }
+  .card { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+  h2 { font-size: 17px; margin: 0 0 12px; }
+
+  /* Form */
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
+  label { font-size: 13px; color: #52606d; display: block; margin-bottom: 4px; }
+  select, input { width: 100%; padding: 8px; font-size: 15px; border: 1px solid #cbd2d9; border-radius: 6px; box-sizing: border-box; }
+  button { background: #2e74b5; color: #fff; border: 0; padding: 10px 18px; font-size: 15px; border-radius: 6px; cursor: pointer; margin-top: 14px; }
+  button:hover { background: #245d92; }
+  button.light { background: #e4e7eb; color: #1f2933; margin-right: 6px; padding: 6px 10px; font-size: 13px; }
+
+  /* Result box. The class (ok, warning, critical, unknown) sets the color. */
+  #result { display: none; margin-top: 16px; padding: 14px; border-radius: 6px; border-left: 6px solid; }
+  #result.ok       { background: #e3f9e5; border-color: #1f9d55; }
+  #result.warning  { background: #fff3c4; border-color: #f0b429; }
+  #result.critical { background: #ffe3e3; border-color: #d64545; }
+  #result.unknown  { background: #e4e7eb; border-color: #7b8794; }
+  #result .sev { font-weight: bold; text-transform: uppercase; margin-bottom: 6px; }
+  #result .small { font-size: 13px; color: #52606d; margin-top: 8px; }
+
+  /* Count boxes */
+  .counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+  .count { text-align: center; padding: 12px; border-radius: 6px; }
+  .count .n { font-size: 28px; font-weight: bold; }
+  .count.ok { background: #e3f9e5; } .count.warning { background: #fff3c4; }
+  .count.critical { background: #ffe3e3; } .count.unknown { background: #e4e7eb; }
+
+  /* Recent alerts table */
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e4e7eb; }
+  th { background: #f0f4f8; }
+  .tag { padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: bold; }
+  .tag.ok { background: #e3f9e5; } .tag.warning { background: #fff3c4; }
+  .tag.critical { background: #ffe3e3; } .tag.unknown { background: #e4e7eb; }
+  .note { font-size: 12px; color: #7b8794; margin-top: 10px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>EHR Vital Sign Validation Engine</h1>
+  <p class="sub">Enter a vital sign. The system checks it against age and sex adjusted reference ranges before it would be saved to a record.</p>
+
+  <!-- SECTION 1: the form the user fills in -->
+  <div class="card">
+    <h2>Check a vital sign</h2>
+    <div class="grid">
+      <div>
+        <label for="field">Vital sign</label>
+        <select id="field">
+          <option value="systolic_bp">Systolic blood pressure</option>
+          <option value="diastolic_bp">Diastolic blood pressure</option>
+          <option value="heart_rate">Heart rate</option>
+          <option value="respiratory_rate">Respiratory rate</option>
+          <option value="oxygen_saturation">Oxygen saturation</option>
+          <option value="temperature_f">Temperature</option>
+        </select>
+      </div>
+      <div>
+        <label for="value">Value</label>
+        <input id="value" type="number" step="any" placeholder="e.g. 225">
+      </div>
+      <div>
+        <label for="unit">Unit entered</label>
+        <select id="unit">
+          <option value="">Standard unit</option>
+          <option value="C">Celsius (temperature)</option>
+          <option value="F">Fahrenheit (temperature)</option>
+        </select>
+      </div>
+      <div>
+        <label for="age">Patient age (years)</label>
+        <input id="age" type="number" min="0" max="120" value="45">
+      </div>
+      <div>
+        <label for="sex">Sex</label>
+        <select id="sex">
+          <option value="F">Female</option>
+          <option value="M">Male</option>
+        </select>
+      </div>
+    </div>
+
+    <button onclick="submitVital()">Validate</button>
+
+    <!-- Quick examples so a demo takes seconds -->
+    <div style="margin-top:12px">
+      <span style="font-size:13px;color:#52606d">Try an example: </span>
+      <button class="light" onclick="example('systolic_bp',115,'',45,'F')">Normal BP</button>
+      <button class="light" onclick="example('systolic_bp',145,'',45,'F')">High BP</button>
+      <button class="light" onclick="example('systolic_bp',225,'',45,'F')">Typo BP (225)</button>
+      <button class="light" onclick="example('temperature_f',37,'C',45,'F')">37 in Celsius</button>
+    </div>
+
+    <!-- The result appears here after pressing Validate -->
+    <div id="result"></div>
+  </div>
+
+  <!-- SECTION 2: summary counts -->
+  <div class="card">
+    <h2>Validation summary</h2>
+    <div class="counts">
+      <div class="count ok"><div class="n" id="c-ok">0</div>OK</div>
+      <div class="count warning"><div class="n" id="c-warning">0</div>Warning</div>
+      <div class="count critical"><div class="n" id="c-critical">0</div>Critical</div>
+      <div class="count unknown"><div class="n" id="c-unknown">0</div>Unknown</div>
+    </div>
+  </div>
+
+  <!-- SECTION 3: recent validations -->
+  <div class="card">
+    <h2>Recent validations</h2>
+    <table>
+      <thead><tr><th>Time</th><th>Vital sign</th><th>Submitted</th><th>Checked value</th><th>Result</th></tr></thead>
+      <tbody id="recent"></tbody>
+    </table>
+    <p class="note">Synthetic data only. Thresholds are demonstration values, not clinical guidance. "Critical" is a data-validation level, not a medical emergency designation.</p>
+  </div>
+</div>
+
+<script>
+// Fill the form with an example and submit it right away
+function example(field, value, unit, age, sex) {
+  document.getElementById('field').value = field;
+  document.getElementById('value').value = value;
+  document.getElementById('unit').value = unit;
+  document.getElementById('age').value = age;
+  document.getElementById('sex').value = sex;
+  submitVital();
+}
+
+// Send the form values to the API and show the answer
+async function submitVital() {
+  const box = document.getElementById('result');
+  const valueText = document.getElementById('value').value;
+  const ageText = document.getElementById('age').value;
+
+  // Basic check so the API is not called with empty boxes
+  if (valueText === '' || ageText === '') {
+    box.className = 'unknown';
+    box.style.display = 'block';
+    box.textContent = 'Please enter a value and an age.';
+    return;
+  }
+
+  // Build the JSON the API expects. unit is left out when "Standard unit" is picked.
+  const body = {
+    field: document.getElementById('field').value,
+    value: parseFloat(valueText),
+    age: parseInt(ageText, 10),
+    sex: document.getElementById('sex').value
+  };
+  const unit = document.getElementById('unit').value;
+  if (unit) body.unit = unit;
+
+  try {
+    const response = await fetch('/validate/vitals', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+    if (!response.ok) throw new Error('Server returned status ' + response.status);
+    const data = await response.json();
+    showResult(data);
+  } catch (err) {
+    box.className = 'critical';
+    box.style.display = 'block';
+    box.textContent = 'Could not reach the validation service: ' + err.message;
+  }
+
+  // Refresh the counts and the table so the new check appears
+  loadDashboard();
+}
+
+// Show the result in a colored box. textContent is used so nothing is treated as HTML.
+function showResult(data) {
+  const box = document.getElementById('result');
+  box.className = data.severity;
+  box.style.display = 'block';
+  box.textContent = '';
+
+  const sev = document.createElement('div');
+  sev.className = 'sev';
+  sev.textContent = data.severity;
+  box.appendChild(sev);
+
+  const msg = document.createElement('div');
+  msg.textContent = data.message;
+  box.appendChild(msg);
+
+  const small = document.createElement('div');
+  small.className = 'small';
+  small.textContent = 'Submitted: ' + data.submitted_value + ' ' + (data.submitted_unit || '') +
+    '   |   Checked as: ' + data.normalized_value + ' ' + (data.normalized_unit || '');
+  box.appendChild(small);
+}
+
+// Load the summary counts and the recent validations table
+async function loadDashboard() {
+  try {
+    const counts = await (await fetch('/analytics/alerts-by-severity')).json();
+    for (const key of ['ok', 'warning', 'critical', 'unknown']) {
+      document.getElementById('c-' + key).textContent = counts[key] || 0;
+    }
+
+    const rows = await (await fetch('/analytics/recent-alerts')).json();
+    const body = document.getElementById('recent');
+    body.textContent = '';
+    for (const r of rows) {
+      const tr = document.createElement('tr');
+      const submitted = (r.submitted_value !== null ? r.submitted_value : r.value) + ' ' + (r.submitted_unit || '');
+      const cells = [r.timestamp, r.field_name, submitted, r.value];
+      for (const text of cells) {
+        const td = document.createElement('td');
+        td.textContent = text;
+        tr.appendChild(td);
+      }
+      const td = document.createElement('td');
+      const tag = document.createElement('span');
+      tag.className = 'tag ' + r.rule_severity;
+      tag.textContent = r.rule_severity;
+      td.appendChild(tag);
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+  } catch (err) {
+    console.log('Dashboard load failed', err);
+  }
+}
+
+// Load the dashboard once when the page opens
+loadDashboard();
+</script>
+</body>
+</html>
