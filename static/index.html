@@ -3,84 +3,126 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EHR Vital Sign Validation Engine</title>
+<title>Vital Sign Validation Engine</title>
 <style>
-  /* Page layout and colors */
-  body { font-family: Arial, sans-serif; background: #f4f6f8; color: #1f2933; margin: 0; padding: 24px; }
-  .wrap { max-width: 820px; margin: 0 auto; }
-  h1 { font-size: 24px; margin: 0 0 4px; }
-  .sub { color: #52606d; margin: 0 0 20px; font-size: 14px; }
-  .card { background: #fff; border-radius: 8px; padding: 20px; margin-bottom: 20px; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
-  h2 { font-size: 17px; margin: 0 0 12px; }
+  /* Colors are stored as variables so light and dark mode share one stylesheet */
+  :root {
+    color-scheme: light dark;
+    --paper: #f3f6f9;  --surface: #ffffff;  --ink: #16324a;  --muted: #5b6b7a;  --line: #d3dce5;
+    --action: #0f766e; --action-ink: #ffffff;
+    --ok: #1e7b4d;   --ok-bg: #e4f4ea;
+    --warn: #8a5a00; --warn-bg: #fff3cf;
+    --crit: #b42318; --crit-bg: #fde7e4;
+    --unk: #52616f;  --unk-bg: #e8edf2;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --paper: #0f1b26;  --surface: #172836;  --ink: #e6edf3;  --muted: #9db0c0;  --line: #2c4256;
+      --action: #3fb6a8; --action-ink: #06211e;
+      --ok: #6fd39b;   --ok-bg: #143524;
+      --warn: #f0c45c; --warn-bg: #3d3210;
+      --crit: #ff9c8f; --crit-bg: #44201b;
+      --unk: #9db0c0;  --unk-bg: #24384a;
+    }
+  }
 
-  /* Form */
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
-  label { font-size: 13px; color: #52606d; display: block; margin-bottom: 4px; }
-  select, input { width: 100%; padding: 8px; font-size: 15px; border: 1px solid #cbd2d9; border-radius: 6px; box-sizing: border-box; }
-  button { background: #2e74b5; color: #fff; border: 0; padding: 10px 18px; font-size: 15px; border-radius: 6px; cursor: pointer; margin-top: 14px; }
-  button:hover { background: #245d92; }
-  button.light { background: #e4e7eb; color: #1f2933; margin-right: 6px; padding: 6px 10px; font-size: 13px; }
+  /* Page basics */
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px 18px 48px; background: var(--paper); color: var(--ink);
+         font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; line-height: 1.45; }
+  .wrap { max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 26px; font-weight: 600; margin: 0 0 6px; letter-spacing: -0.01em; }
+  h2 { font-size: 17px; font-weight: 600; margin: 0 0 14px; }
+  .lead { color: var(--muted); margin: 0 0 14px; max-width: 62ch; }
 
-  /* Result box. The class (ok, warning, critical, unknown) sets the color. */
-  #result { display: none; margin-top: 16px; padding: 14px; border-radius: 6px; border-left: 6px solid; }
-  #result.ok       { background: #e3f9e5; border-color: #1f9d55; }
-  #result.warning  { background: #fff3c4; border-color: #f0b429; }
-  #result.critical { background: #ffe3e3; border-color: #d64545; }
-  #result.unknown  { background: #e4e7eb; border-color: #7b8794; }
-  #result .sev { font-weight: bold; text-transform: uppercase; margin-bottom: 6px; }
-  #result .small { font-size: 13px; color: #52606d; margin-top: 8px; }
+  /* System status line at the top */
+  .status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; margin-bottom: 22px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--unk); flex: none; }
+  .dot.ready { background: var(--ok); }
+  .dot.down { background: var(--crit); }
 
-  /* Count boxes */
-  .counts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
-  .count { text-align: center; padding: 12px; border-radius: 6px; }
-  .count .n { font-size: 28px; font-weight: bold; }
-  .count.ok { background: #e3f9e5; } .count.warning { background: #fff3c4; }
-  .count.critical { background: #ffe3e3; } .count.unknown { background: #e4e7eb; }
+  section { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 20px; margin-bottom: 18px; }
 
-  /* Recent alerts table */
-  table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #e4e7eb; }
-  th { background: #f0f4f8; }
-  .tag { padding: 2px 8px; border-radius: 10px; font-size: 12px; font-weight: bold; }
-  .tag.ok { background: #e3f9e5; } .tag.warning { background: #fff3c4; }
-  .tag.critical { background: #ffe3e3; } .tag.unknown { background: #e4e7eb; }
-  .note { font-size: 12px; color: #7b8794; margin-top: 10px; }
+  /* The entry form */
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
+  input, select { width: 100%; padding: 9px 10px; font: inherit; color: var(--ink); background: var(--surface);
+                  border: 1px solid var(--line); border-radius: 4px; }
+  input:focus, select:focus, button:focus-visible { outline: 3px solid var(--action); outline-offset: 1px; }
+  select:disabled { opacity: .55; }
+
+  /* The value box is the main thing on the page, so it is larger than the rest */
+  #value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 6px 10px; }
+
+  button { font: inherit; cursor: pointer; border-radius: 4px; border: 1px solid transparent; }
+  .primary { background: var(--action); color: var(--action-ink); padding: 11px 20px; font-weight: 600; margin-top: 16px; }
+  .quiet { background: transparent; color: var(--ink); border-color: var(--line); padding: 5px 10px; font-size: 13px; }
+  .examples { margin-top: 14px; font-size: 13px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+
+  /* Result and duplicate notices. The class name sets the color. */
+  .notice { display: none; margin-top: 16px; padding: 14px 16px; border-left: 6px solid var(--unk); background: var(--unk-bg); border-radius: 0 4px 4px 0; }
+  .notice.ok       { border-color: var(--ok);   background: var(--ok-bg); }
+  .notice.warning  { border-color: var(--warn); background: var(--warn-bg); }
+  .notice.critical { border-color: var(--crit); background: var(--crit-bg); }
+  .notice .head { font-weight: 600; margin-bottom: 4px; }
+  .notice .small { font-size: 13px; color: var(--muted); margin-top: 8px; }
+
+  /* Summary boxes */
+  .counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
+  .count { padding: 12px; border-radius: 4px; background: var(--unk-bg); font-size: 13px; }
+  .count .n { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .count.ok { background: var(--ok-bg); } .count.warning { background: var(--warn-bg); } .count.critical { background: var(--crit-bg); }
+
+  /* Recent readings table. It scrolls sideways on a phone instead of breaking the page. */
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 600; }
+  .tag { padding: 2px 8px; border-radius: 3px; font-weight: 600; background: var(--unk-bg); color: var(--unk); }
+  .tag.ok { background: var(--ok-bg); color: var(--ok); } .tag.warning { background: var(--warn-bg); color: var(--warn); }
+  .tag.critical { background: var(--crit-bg); color: var(--crit); }
+  .fine { font-size: 12px; color: var(--muted); margin: 12px 0 0; max-width: 75ch; }
 </style>
 </head>
 <body>
 <div class="wrap">
-  <h1>EHR Vital Sign Validation Engine</h1>
-  <p class="sub">Enter a vital sign. The system checks it against age and sex adjusted reference ranges before it would be saved to a record.</p>
+  <h1>Vital Sign Validation Engine</h1>
+  <p class="lead">Type a vital sign reading. The system checks it against reference ranges for the patient's age and sex, converts units, and looks for repeat entries before the reading would be saved to a record.</p>
 
-  <!-- SECTION 1: the form the user fills in -->
-  <div class="card">
-    <h2>Check a vital sign</h2>
+  <!-- System status: filled in by checkSystem() below -->
+  <div class="status">
+    <span class="dot" id="dot"></span>
+    <span id="statusText">Checking the system…</span>
+    <button class="quiet" onclick="checkSystem()">Check system again</button>
+  </div>
+
+  <!-- SECTION 1: the reading the user types in -->
+  <section>
+    <h2>Enter a reading</h2>
     <div class="grid">
       <div>
+        <label for="patient">Patient ID (made up, for example P001)</label>
+        <input id="patient" type="text" maxlength="50" placeholder="P001" autocomplete="off">
+      </div>
+      <div>
         <label for="field">Vital sign</label>
-        <select id="field">
-          <option value="systolic_bp">Systolic blood pressure</option>
-          <option value="diastolic_bp">Diastolic blood pressure</option>
-          <option value="heart_rate">Heart rate</option>
-          <option value="respiratory_rate">Respiratory rate</option>
-          <option value="oxygen_saturation">Oxygen saturation</option>
-          <option value="temperature_f">Temperature</option>
-        </select>
+        <!-- The options are loaded from the database by loadFields() -->
+        <select id="field" onchange="updateUnitBox()"></select>
       </div>
       <div>
         <label for="value">Value</label>
-        <input id="value" type="number" step="any" placeholder="e.g. 225">
+        <input id="value" type="number" step="any" inputmode="decimal" placeholder="0" autocomplete="off">
       </div>
       <div>
-        <label for="unit">Unit entered</label>
+        <label for="unit">Unit you typed it in</label>
         <select id="unit">
           <option value="">Standard unit</option>
-          <option value="C">Celsius (temperature)</option>
-          <option value="F">Fahrenheit (temperature)</option>
+          <option value="F">Fahrenheit</option>
+          <option value="C">Celsius</option>
         </select>
       </div>
       <div>
-        <label for="age">Patient age (years)</label>
+        <label for="age">Patient age in years</label>
         <input id="age" type="number" min="0" max="120" value="45">
       </div>
       <div>
@@ -92,77 +134,166 @@
       </div>
     </div>
 
-    <button onclick="submitVital()">Validate</button>
+    <button class="primary" onclick="checkReading()">Check this reading</button>
 
-    <!-- Quick examples so a demo takes seconds -->
-    <div style="margin-top:12px">
-      <span style="font-size:13px;color:#52606d">Try an example: </span>
-      <button class="light" onclick="example('systolic_bp',115,'',45,'F')">Normal BP</button>
-      <button class="light" onclick="example('systolic_bp',145,'',45,'F')">High BP</button>
-      <button class="light" onclick="example('systolic_bp',225,'',45,'F')">Typo BP (225)</button>
-      <button class="light" onclick="example('temperature_f',37,'C',45,'F')">37 in Celsius</button>
+    <!-- These only fill in the form. The user still presses "Check this reading". -->
+    <div class="examples">
+      <span>Fill the form with an example:</span>
+      <button class="quiet" onclick="fillExample('systolic_bp',118,'')">Normal blood pressure</button>
+      <button class="quiet" onclick="fillExample('systolic_bp',225,'')">Typing mistake (225)</button>
+      <button class="quiet" onclick="fillExample('temperature_f',37,'C')">Temperature in Celsius</button>
     </div>
 
-    <!-- The result appears here after pressing Validate -->
-    <div id="result"></div>
-  </div>
+    <!-- The range check answer appears here -->
+    <div class="notice" id="result"></div>
+    <!-- The duplicate check answer appears here -->
+    <div class="notice" id="duplicate"></div>
+  </section>
 
-  <!-- SECTION 2: summary counts -->
-  <div class="card">
-    <h2>Validation summary</h2>
+  <!-- SECTION 2: totals for everything checked so far -->
+  <section>
+    <h2>All readings checked so far</h2>
     <div class="counts">
       <div class="count ok"><div class="n" id="c-ok">0</div>OK</div>
       <div class="count warning"><div class="n" id="c-warning">0</div>Warning</div>
       <div class="count critical"><div class="n" id="c-critical">0</div>Critical</div>
-      <div class="count unknown"><div class="n" id="c-unknown">0</div>Unknown</div>
+      <div class="count"><div class="n" id="c-unknown">0</div>No range found</div>
+      <div class="count"><div class="n" id="c-dup">0</div>Flagged as repeat entries</div>
     </div>
-  </div>
+  </section>
 
-  <!-- SECTION 3: recent validations -->
-  <div class="card">
-    <h2>Recent validations</h2>
-    <table>
-      <thead><tr><th>Time</th><th>Vital sign</th><th>Submitted</th><th>Checked value</th><th>Result</th></tr></thead>
-      <tbody id="recent"></tbody>
-    </table>
-    <p class="note">Synthetic data only. Thresholds are demonstration values, not clinical guidance. "Critical" is a data-validation level, not a medical emergency designation.</p>
-  </div>
+  <!-- SECTION 3: the latest ten readings. Patient IDs are never shown here. -->
+  <section>
+    <h2>Latest readings</h2>
+    <div class="scroll">
+      <table>
+        <thead><tr><th>Time</th><th>Vital sign</th><th>Typed in</th><th>Checked as</th><th>Result</th><th>Repeat entry check</th></tr></thead>
+        <tbody id="recent"></tbody>
+      </table>
+    </div>
+    <p class="fine">Made-up patient data only. The ranges are demonstration values from published references and are not clinical guidance. "Critical" is a data-checking level, not a medical emergency label. Nothing is ever blocked or deleted: the system reports, and a person decides.</p>
+  </section>
 </div>
 
 <script>
-// Fill the form with an example and submit it right away
-function example(field, value, unit, age, sex) {
-  document.getElementById('field').value = field;
-  document.getElementById('value').value = value;
-  document.getElementById('unit').value = unit;
-  document.getElementById('age').value = age;
-  document.getElementById('sex').value = sex;
-  submitVital();
+// Friendly names for the vital signs. If the database has a field that is not
+// listed here, the page shows the raw database name instead.
+const FIELD_LABELS = {
+  systolic_bp: 'Systolic blood pressure (mmHg)',
+  diastolic_bp: 'Diastolic blood pressure (mmHg)',
+  heart_rate: 'Heart rate (beats per minute)',
+  respiratory_rate: 'Respiratory rate (breaths per minute)',
+  oxygen_saturation: 'Oxygen saturation (%)',
+  temperature_f: 'Temperature'
+};
+
+// Plain-language names for the duplicate check answers
+const DUPLICATE_LABELS = {
+  not_checked: 'Not checked',
+  not_duplicate: 'No repeat found',
+  possible_duplicate: 'Possible repeat',
+  probable_duplicate: 'Probable repeat',
+  exact_duplicate: 'Exact repeat'
+};
+
+// Small helper: get a page element by its id
+function el(id) { return document.getElementById(id); }
+
+// Ask the server whether it and the database are ready, and show the answer
+async function checkSystem() {
+  el('dot').className = 'dot';
+  el('statusText').textContent = 'Checking the system…';
+  try {
+    const health = await (await fetch('/health')).json();
+    if (health.database === 'connected') {
+      el('dot').className = 'dot ready';
+      el('statusText').textContent = 'System ready. Validation service running and database connected.';
+    } else {
+      el('dot').className = 'dot down';
+      el('statusText').textContent = 'Validation service running, but the database cannot be reached. Readings cannot be checked until it is.';
+    }
+  } catch (err) {
+    el('dot').className = 'dot down';
+    el('statusText').textContent = 'The validation service is not answering. It has to be started on the host computer.';
+  }
 }
 
-// Send the form values to the API and show the answer
-async function submitVital() {
-  const box = document.getElementById('result');
-  const valueText = document.getElementById('value').value;
-  const ageText = document.getElementById('age').value;
+// Fill the vital sign dropdown from the database, so the form only offers
+// vital signs the system has reference ranges for
+async function loadFields() {
+  let fields;
+  try {
+    fields = await (await fetch('/reference/fields')).json();
+    if (!Array.isArray(fields) || fields.length === 0) throw new Error('empty list');
+  } catch (err) {
+    // If the list cannot be loaded, fall back to the known vital signs
+    fields = Object.keys(FIELD_LABELS);
+  }
+  const select = el('field');
+  select.textContent = '';
+  for (const name of fields) {
+    const option = document.createElement('option');
+    option.value = name;
+    option.textContent = FIELD_LABELS[name] || name;
+    select.appendChild(option);
+  }
+  updateUnitBox();
+}
 
-  // Basic check so the API is not called with empty boxes
+// The unit choice only matters for temperature, so the box is switched off for other vital signs
+function updateUnitBox() {
+  const isTemperature = el('field').value === 'temperature_f';
+  el('unit').disabled = !isTemperature;
+  if (!isTemperature) el('unit').value = '';
+}
+
+// Put an example into the form. It does NOT submit: the user presses the button.
+function fillExample(field, value, unit) {
+  el('field').value = field;
+  updateUnitBox();
+  el('value').value = value;
+  el('unit').value = unit;
+  if (!el('patient').value) el('patient').value = 'P001';
+  el('value').focus();
+}
+
+// Show a message in one of the two notice boxes
+function showNotice(id, level, head, body, small) {
+  const box = el(id);
+  box.className = 'notice ' + level;
+  box.style.display = 'block';
+  box.textContent = '';
+  for (const [cls, text] of [['head', head], ['', body], ['small', small]]) {
+    if (!text) continue;
+    const div = document.createElement('div');
+    if (cls) div.className = cls;
+    div.textContent = text;   // textContent means typed text is never treated as HTML
+    box.appendChild(div);
+  }
+}
+
+// Send what the user typed to the API and show both answers
+async function checkReading() {
+  el('duplicate').style.display = 'none';
+  const valueText = el('value').value.trim();
+  const ageText = el('age').value.trim();
+
+  // Stop early if a required box is empty
   if (valueText === '' || ageText === '') {
-    box.className = 'unknown';
-    box.style.display = 'block';
-    box.textContent = 'Please enter a value and an age.';
+    showNotice('result', '', 'Something is missing', 'Type a value and a patient age, then check the reading again.');
     return;
   }
 
-  // Build the JSON the API expects. unit is left out when "Standard unit" is picked.
+  // Build the JSON the API expects. unit and patient_id are left out when empty.
   const body = {
-    field: document.getElementById('field').value,
+    field: el('field').value,
     value: parseFloat(valueText),
     age: parseInt(ageText, 10),
-    sex: document.getElementById('sex').value
+    sex: el('sex').value
   };
-  const unit = document.getElementById('unit').value;
-  if (unit) body.unit = unit;
+  if (el('unit').value) body.unit = el('unit').value;
+  const patient = el('patient').value.trim();
+  if (patient) body.patient_id = patient;
 
   try {
     const response = await fetch('/validate/vitals', {
@@ -170,68 +301,85 @@ async function submitVital() {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body)
     });
-    if (!response.ok) throw new Error('Server returned status ' + response.status);
+
+    // 422 means the server rejected the entries (for example an age above 120)
+    if (response.status === 422) {
+      showNotice('result', '', 'An entry is not valid', 'The value must be a number and the age must be between 0 and 120. Fix the entry and check the reading again.');
+      return;
+    }
+    if (!response.ok) throw new Error('status ' + response.status);
+
     const data = await response.json();
     showResult(data);
+    showDuplicate(data.duplicate);
   } catch (err) {
-    box.className = 'critical';
-    box.style.display = 'block';
-    box.textContent = 'Could not reach the validation service: ' + err.message;
+    showNotice('result', 'critical', 'The reading could not be checked', 'The validation service did not answer (' + err.message + '). Use "Check system again" at the top of the page.');
   }
 
-  // Refresh the counts and the table so the new check appears
+  // Refresh the totals and the table so the new reading appears
   loadDashboard();
 }
 
-// Show the result in a colored box. textContent is used so nothing is treated as HTML.
+// Show the range check answer
 function showResult(data) {
-  const box = document.getElementById('result');
-  box.className = data.severity;
-  box.style.display = 'block';
-  box.textContent = '';
-
-  const sev = document.createElement('div');
-  sev.className = 'sev';
-  sev.textContent = data.severity;
-  box.appendChild(sev);
-
-  const msg = document.createElement('div');
-  msg.textContent = data.message;
-  box.appendChild(msg);
-
-  const small = document.createElement('div');
-  small.className = 'small';
-  small.textContent = 'Submitted: ' + data.submitted_value + ' ' + (data.submitted_unit || '') +
-    '   |   Checked as: ' + data.normalized_value + ' ' + (data.normalized_unit || '');
-  box.appendChild(small);
+  const heads = { ok: 'Reading checked: OK', warning: 'Reading checked: warning',
+                  critical: 'Reading checked: critical', unknown: 'Reading checked: no range found' };
+  const level = data.severity === 'unknown' ? '' : data.severity;
+  const small = 'Typed in: ' + data.submitted_value + ' ' + (data.submitted_unit || '') +
+                '   |   Checked as: ' + data.normalized_value + ' ' + (data.normalized_unit || '');
+  showNotice('result', level, heads[data.severity] || data.severity, data.message, small);
 }
 
-// Load the summary counts and the recent validations table
+// Show the duplicate check answer
+function showDuplicate(dup) {
+  if (!dup) return;
+  const label = DUPLICATE_LABELS[dup.duplicate_status] || dup.duplicate_status;
+  const flagged = ['possible_duplicate', 'probable_duplicate', 'exact_duplicate'].includes(dup.duplicate_status);
+  const reasons = (dup.reasons || []).join(', ');
+  if (flagged) {
+    showNotice('duplicate', 'warning', 'Repeat entry check: ' + label, 'Why: ' + reasons + '.', dup.note);
+  } else if (dup.duplicate_status === 'not_checked') {
+    showNotice('duplicate', '', 'Repeat entry check: ' + label, 'Type a patient ID to have repeat entries checked.');
+  } else {
+    showNotice('duplicate', 'ok', 'Repeat entry check: ' + label, reasons + '.');
+  }
+}
+
+// Load the totals and the latest readings table
 async function loadDashboard() {
   try {
     const counts = await (await fetch('/analytics/alerts-by-severity')).json();
     for (const key of ['ok', 'warning', 'critical', 'unknown']) {
-      document.getElementById('c-' + key).textContent = counts[key] || 0;
+      el('c-' + key).textContent = counts[key] || 0;
     }
 
+    const dups = await (await fetch('/analytics/duplicates')).json();
+    el('c-dup').textContent = dups.total_flagged || 0;
+
     const rows = await (await fetch('/analytics/recent-alerts')).json();
-    const body = document.getElementById('recent');
+    const body = el('recent');
     body.textContent = '';
     for (const r of rows) {
       const tr = document.createElement('tr');
-      const submitted = (r.submitted_value !== null ? r.submitted_value : r.value) + ' ' + (r.submitted_unit || '');
-      const cells = [r.timestamp, r.field_name, submitted, r.value];
+      // Older rows were saved before unit conversion existed, so fall back to value
+      const typed = (r.submitted_value !== null ? r.submitted_value : r.value) + ' ' + (r.submitted_unit || '');
+      const cells = [r.timestamp, FIELD_LABELS[r.field_name] || r.field_name, typed, r.value];
       for (const text of cells) {
         const td = document.createElement('td');
         td.textContent = text;
         tr.appendChild(td);
       }
-      const td = document.createElement('td');
+      // Result tag
+      const resultCell = document.createElement('td');
       const tag = document.createElement('span');
       tag.className = 'tag ' + r.rule_severity;
       tag.textContent = r.rule_severity;
-      td.appendChild(tag);
-      tr.appendChild(td);
+      resultCell.appendChild(tag);
+      tr.appendChild(resultCell);
+      // Repeat entry check
+      const dupCell = document.createElement('td');
+      dupCell.textContent = DUPLICATE_LABELS[r.duplicate_status] || 'Not checked';
+      tr.appendChild(dupCell);
       body.appendChild(tr);
     }
   } catch (err) {
@@ -239,7 +387,14 @@ async function loadDashboard() {
   }
 }
 
-// Load the dashboard once when the page opens
+// Pressing Enter in the value box checks the reading
+el('value').addEventListener('keydown', function (event) {
+  if (event.key === 'Enter') checkReading();
+});
+
+// Run these once when the page opens
+checkSystem();
+loadFields();
 loadDashboard();
 </script>
 </body>
