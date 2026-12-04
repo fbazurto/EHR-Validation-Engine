@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Log In</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .login-wrap { max-width: 460px; margin: 0 auto; padding: 24px 16px 48px; }
+  .login-wrap section { margin-top: 0; }
+  .intro { margin: 0 0 16px; font-size: 14px; color: var(--muted); }
+  .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 420px) { .row2 { grid-template-columns: 1fr; } }
+  form .primary { width: 100%; margin-top: 16px; }
+</style>
+</head>
+<body>
+
+<header class="appbar">
+  <div class="wrap">
+    <div class="brand">Vital Sign Validation</div>
+  </div>
+</header>
+
+<div class="login-wrap">
+  <section>
+    <div class="tabs" role="tablist" id="tabs">
+      <button role="tab" aria-selected="true" data-tab="login">Log in</button>
+      <button role="tab" aria-selected="false" data-tab="signup">Patient sign-up</button>
+      <button role="tab" aria-selected="false" data-tab="request">Clinician access</button>
+    </div>
+
+    <!-- Log in -->
+    <form class="card-body stack" id="tab-login" autocomplete="on">
+      <div><label for="l-email">Email</label><input id="l-email" type="email" autocomplete="username" required></div>
+      <div><label for="l-pass">Password</label><input id="l-pass" type="password" autocomplete="current-password" required></div>
+      <button class="primary" type="submit">Log in</button>
+      <p class="error" id="l-error" role="alert"></p>
+      <p class="notice" id="l-notice"></p>
+    </form>
+
+    <!-- Patient sign-up -->
+    <form class="card-body stack" id="tab-signup" hidden>
+      <p class="hint" style="margin:0">For patients who want to see their own vital signs and trends.</p>
+      <div class="row2">
+        <div><label for="s-first">First name</label><input id="s-first" autocomplete="given-name" maxlength="60" required></div>
+        <div><label for="s-last">Last name</label><input id="s-last" autocomplete="family-name" maxlength="60" required></div>
+      </div>
+      <div><label for="s-email">Email</label><input id="s-email" type="email" autocomplete="email" required></div>
+      <div><label for="s-pass">Password</label><input id="s-pass" type="password" autocomplete="new-password" minlength="5" required>
+        <div class="hint">At least 5 characters.</div></div>
+      <div><label for="s-code">Activation code (optional)</label><input id="s-code" autocomplete="off" maxlength="20" placeholder="ABCD-1234">
+        <div class="hint">Your care team gives you this code. It links your account to your medical record. You can also add it later.</div></div>
+      <button class="primary" type="submit">Create patient account</button>
+      <p class="error" id="s-error" role="alert"></p>
+    </form>
+
+    <!-- Clinician access request -->
+    <form class="card-body stack" id="tab-request" hidden>
+      <p class="hint" style="margin:0">For physicians, nurse practitioners, physician assistants, nurses, and CNAs. An administrator reviews every request before the account can be used.</p>
+      <div class="row2">
+        <div><label for="r-first">First name</label><input id="r-first" autocomplete="given-name" maxlength="60" required></div>
+        <div><label for="r-last">Last name</label><input id="r-last" autocomplete="family-name" maxlength="60" required></div>
+      </div>
+      <div><label for="r-email">Work email</label><input id="r-email" type="email" autocomplete="email" required></div>
+      <div><label for="r-role">Role</label>
+        <select id="r-role" required>
+          <option value="">Choose your role</option>
+          <option value="physician">Physician / NP / PA</option>
+          <option value="rn">Registered nurse (RN)</option>
+          <option value="lvn">Licensed vocational nurse (LVN)</option>
+          <option value="cna">Certified nursing assistant (CNA)</option>
+        </select></div>
+      <div><label for="r-title">Job title (optional)</label><input id="r-title" maxlength="80" placeholder="e.g. Charge nurse, 3 West"></div>
+      <div><label for="r-pass">Password</label><input id="r-pass" type="password" autocomplete="new-password" minlength="5" required>
+        <div class="hint">At least 5 characters.</div></div>
+      <button class="primary" type="submit">Request access</button>
+      <p class="error" id="r-error" role="alert"></p>
+      <p class="notice" id="r-notice"></p>
+    </form>
+
+    <!-- Shown after logging in with a temporary password -->
+    <form class="card-body stack" id="tab-change" hidden>
+      <h2>Choose a new password</h2>
+      <p class="hint" style="margin:0">Your administrator gave you a temporary password. Choose your own before continuing.</p>
+      <div><label for="c-old">Temporary password</label><input id="c-old" type="password" autocomplete="current-password" required></div>
+      <div><label for="c-new">New password</label><input id="c-new" type="password" autocomplete="new-password" minlength="5" required>
+        <div class="hint">At least 5 characters.</div></div>
+      <button class="primary" type="submit">Save and continue</button>
+      <p class="error" id="c-error" role="alert"></p>
+    </form>
+  </section>
+</div>
+
+<script src="/static/common.js"></script>
+<script>
+const TABS = ['login', 'signup', 'request', 'change'];
+
+function showTab(name) {
+  for (const t of TABS) el('tab-' + t).hidden = t !== name;
+  for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+  el('tabs').hidden = name === 'change';
+  const first = el('tab-' + name).querySelector('input, select');
+  if (first) first.focus();
+}
+for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
+
+// Runs a form's action, showing the server's explanation if it fails
+function handle(formId, errorId, action) {
+  el(formId).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    el(errorId).textContent = '';
+    const button = el(formId).querySelector('button[type=submit]');
+    button.disabled = true;
+    try { await action(); }
+    catch (err) { el(errorId).textContent = err.message; }
+    finally { button.disabled = false; }
+  });
+}
+
+handle('tab-login', 'l-error', async () => {
+  el('l-notice').textContent = '';
+  const r = await api('/auth/login', { method: 'POST', allow401: true,
+    body: { email: el('l-email').value, password: el('l-pass').value } });
+  if (r.must_change_password) { el('c-old').value = el('l-pass').value; showTab('change'); el('c-new').focus(); return; }
+  location.href = r.home;
+});
+
+handle('tab-signup', 's-error', async () => {
+  const r = await api('/auth/signup', { method: 'POST', body: {
+    first_name: el('s-first').value, last_name: el('s-last').value, email: el('s-email').value,
+    password: el('s-pass').value, activation_code: el('s-code').value || null } });
+  location.href = r.home + (r.link_error ? '?code=invalid' : '');
+});
+
+handle('tab-request', 'r-error', async () => {
+  const r = await api('/auth/request-access', { method: 'POST', body: {
+    first_name: el('r-first').value, last_name: el('r-last').value, email: el('r-email').value,
+    password: el('r-pass').value, role: el('r-role').value, job_title: el('r-title').value || null } });
+  el('tab-request').reset();
+  el('r-notice').textContent = r.message;
+});
+
+handle('tab-change', 'c-error', async () => {
+  const r = await api('/auth/change-password', { method: 'POST',
+    body: { current_password: el('c-old').value, new_password: el('c-new').value } });
+  location.href = r.home;
+});
+
+// Already logged in? Go straight to the right page (or finish the password change).
+(async () => {
+  const params = new URLSearchParams(location.search);
+  if (params.get('expired')) el('l-notice').textContent = 'Your session ended. Please log in again.';
+  try {
+    const me = await api('/auth/me', { allow401: true });
+    if (me.must_change_password) showTab('change'); else location.href = me.home;
+  } catch (e) { showTab('login'); }
+})();
+</script>
+</body>
+</html>

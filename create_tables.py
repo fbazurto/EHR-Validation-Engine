@@ -28,7 +28,6 @@ with engine.connect() as conn:
     # age_min and age_max are in years. A value of 0 represents patients under 1 year of age.
 
 # Create the validation_events table to log every validation call
-# This data will feed the Feature 5 dashboard later
 with engine.connect() as conn:
     conn.execute(text("""
         CREATE TABLE IF NOT EXISTS validation_events (

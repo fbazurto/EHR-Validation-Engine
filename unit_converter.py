@@ -1,10 +1,9 @@
-# unit_converter.py
 # Converts submitted vital sign values into the standard unit used for rule checks.
-# This runs BEFORE ValidationService so every rule compares values in the same unit.
+# Runs before validation so every rule compares values in the same unit.
 #
 # Standard units used in this project:
-#   temperature_f :Fahrenheit (matches the temperature_f rows in reference_ranges)
-#   weight_kg :kilograms (planned: weight rows are not in reference_ranges yet)
+#   temperature_f: Fahrenheit (matches the temperature_f rows in reference_ranges)
+#   weight_kg: kilograms (weight rows are not in reference_ranges yet)
 
 
 class UnitConverter:
@@ -19,7 +18,6 @@ class UnitConverter:
         # Temperature: convert Celsius to Fahrenheit.
         # The reference_ranges table stores temperature thresholds in Fahrenheit
         # (the field name is "temperature_f"), so Celsius submissions must be converted.
-        # unit.upper() makes the check work for "C" and "c".
         if field == "temperature_f" and unit.upper() == "C":
             converted = self._celsius_to_fahrenheit(value)
             return {
@@ -30,8 +28,6 @@ class UnitConverter:
             }
 
         # Weight: convert pounds to kilograms.
-        # Kilograms is the standard unit chosen for weight in this project.
-        # Accepts several spellings of pounds: "LB", "LBS", "POUNDS" (any capitalization).
         if field == "weight_kg" and unit.upper() in ["LB", "LBS", "POUNDS"]:
             converted = self._pounds_to_kg(value)
             return {
@@ -41,9 +37,7 @@ class UnitConverter:
                 "normalized_unit": "kg"
             }
 
-        # No conversion needed: the submitted unit is already the standard unit.
-        # Return the value unchanged so the rest of the pipeline gets the same
-        # dictionary shape every time.
+        # Already in the standard unit.
         return {
             "submitted_value": value,
             "submitted_unit": unit,

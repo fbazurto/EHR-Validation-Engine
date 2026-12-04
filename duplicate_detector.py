@@ -1,21 +1,17 @@
-# duplicate_detector.py
-# Feature 4: duplicate detection for vital sign readings.
-# Job: before a new reading is saved, look at recent readings for the SAME patient
-# and the SAME vital sign, and say whether the new one looks like a repeat entry.
+# Flags readings that look like a repeat of a recent entry for the same patient and
+# vital sign. Results are advisory: nothing is blocked, merged, or deleted, since a
+# repeated reading can be legitimate (rechecking a high blood pressure, for example).
 #
-# Important safety rule: this file never blocks, deletes, or merges anything.
-# A repeated reading can be legitimate (for example, taking blood pressure again
-# after a high result). The detector only reports what it found so a person can decide.
-#
-# The four possible answers:
+# Statuses:
 #   not_checked        -> no patient ID was given, so there is nothing to compare against
 #   not_duplicate      -> no similar recent reading was found
 #   possible_duplicate -> a recent reading has a value within 2% of the new one
 #   probable_duplicate -> a recent reading has the same value (within the last 10 minutes)
 #   exact_duplicate    -> a reading with the same value was submitted in the last 60 seconds
 
-# text lets SQL be written as a string
 from sqlalchemy import text
+
+from time_format import format_time_ago
 
 
 class DuplicateDetector:
@@ -35,30 +31,26 @@ class DuplicateDetector:
     CLOSE_PERCENT = 0.02
 
     def __init__(self, engine):
-        # The database connection is passed in by ValidationService,
-        # so this file does not need its own login details.
         self.engine = engine
 
-    def check(self, patient_id, field, normalized_value):
+    def check(self, patient_id, field, normalized_value, exclude_id=None):
         """
         Looks for recent readings that match the new one.
-        patient_id: the fake patient ID typed on the page (for example "P001")
+        patient_id: the patient's MRN
         field: the vital sign name (for example "systolic_bp")
         normalized_value: the value AFTER unit conversion
+        exclude_id: a reading to ignore (the one a correction replaces)
+        Readings already replaced by a correction are ignored too: their value was wrong.
         Returns a dictionary describing what was found.
         """
 
-        # Without a patient ID there is no way to know whose reading this is,
-        # so duplicates cannot be checked.
         if not patient_id:
             return self._result(
                 "not_checked", None,
                 ["no patient ID was given, so duplicates could not be checked"]
             )
 
-        # Ask the database for this patient's recent readings of the same vital sign.
-        # TIMESTAMPDIFF(SECOND, timestamp, NOW()) = how many seconds ago the row was saved.
-        # The database does the time math so the laptop clock does not matter.
+        # The database computes the time difference, so the client clock does not matter.
         with self.engine.connect() as conn:
             rows = conn.execute(text("""
                 SELECT id, value, TIMESTAMPDIFF(SECOND, timestamp, NOW()) AS seconds_ago
@@ -66,15 +58,17 @@ class DuplicateDetector:
                 WHERE patient_id = :patient_id
                   AND field_name = :field
                   AND TIMESTAMPDIFF(SECOND, timestamp, NOW()) <= :window
+                  AND status <> 'corrected'
+                  AND id <> :exclude_id
                 ORDER BY timestamp DESC, id DESC
                 LIMIT 20
             """), {
                 "patient_id": patient_id,
                 "field": field,
-                "window": self.WINDOW_SECONDS
+                "window": self.WINDOW_SECONDS,
+                "exclude_id": exclude_id or 0
             }).fetchall()
 
-        # Decide which of the answers fits, based on the rows that came back.
         return self.classify(rows, normalized_value)
 
     def classify(self, rows, new_value):
@@ -94,20 +88,15 @@ class DuplicateDetector:
 
         for event_id, previous_value, seconds_ago in rows:
 
-            # Skip rows with a missing value. There is nothing to compare.
             if previous_value is None:
                 continue
 
-            # How far apart the two values are
             difference = abs(previous_value - new_value)
 
-            # same = identical value (allowing for tiny decimal storage differences)
             same = difference <= self.SAME_TOLERANCE
 
-            # close = within 2% of the new value
             close = difference <= abs(new_value) * self.CLOSE_PERCENT
 
-            # Pick the status for THIS row
             if same and seconds_ago <= self.EXACT_SECONDS:
                 status, rank = "exact_duplicate", 3
                 value_reason = "same value"
@@ -118,7 +107,6 @@ class DuplicateDetector:
                 status, rank = "possible_duplicate", 1
                 value_reason = f"value within 2% of the earlier reading ({previous_value})"
             else:
-                # Not similar enough. Move on to the next row.
                 continue
 
             # Keep this row only if it is a stronger match than anything seen so far
@@ -128,7 +116,7 @@ class DuplicateDetector:
                     "same patient",
                     "same vital sign",
                     value_reason,
-                    f"submitted {seconds_ago} seconds ago"
+                    f"submitted {format_time_ago(seconds_ago)}"
                 ])
 
         return best_result

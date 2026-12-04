@@ -1,0 +1,449 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>System Admin</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .filters { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 16px; }
+  .filters button[aria-pressed="true"] { background: var(--action); color: var(--action-ink); border-color: var(--action); }
+  .tabs.page-tabs { margin-top: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 6px 6px 0 0; padding: 0 8px; }
+  .acct-actions { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .acct-actions select { width: auto; padding: 4px 6px; font-size: 13px; }
+  .pill { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 2px 7px; border-radius: 3px;
+          background: var(--unk-bg); color: var(--unk); }
+  .pill.active { background: var(--ok-bg); color: var(--ok); }
+  .pill.pending { background: var(--warn-bg); color: var(--warn); }
+  .pill.deactivated { background: var(--crit-bg); color: var(--crit); }
+  .pending-card { border-left: 4px solid var(--warn); padding: 10px 12px; background: var(--warn-bg); border-radius: 0 4px 4px 0; }
+  .pending-card + .pending-card { margin-top: 8px; }
+  .history td.wrap { white-space: normal; min-width: 18ch; }
+</style>
+</head>
+<body>
+
+<header class="appbar">
+  <div class="wrap">
+    <div class="brand">System Admin</div>
+    <div id="userbar"></div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="tabs page-tabs" role="tablist" id="tabs">
+    <button role="tab" aria-selected="true" data-tab="analytics">Alert analytics</button>
+    <button role="tab" aria-selected="false" data-tab="accounts">Accounts <span id="pending-count"></span></button>
+    <button role="tab" aria-selected="false" data-tab="patients">Patients</button>
+  </div>
+
+  <!-- analytics -->
+  <div id="tab-analytics">
+    <div class="filters" role="group" aria-label="Time range">
+      <span class="muted" style="font-size:13px">Alerts per day:</span>
+      <button class="quiet" data-days="7">Last 7 days</button>
+      <button class="quiet" data-days="14" aria-pressed="true">Last 14 days</button>
+      <button class="quiet" data-days="30">Last 30 days</button>
+      <button class="quiet" data-days="90">Last 90 days</button>
+    </div>
+
+    <section>
+      <div class="card-head"><h2>All filed readings</h2><span class="muted" style="font-size:13px">Corrected readings count once, at their corrected value</span></div>
+      <div class="card-body">
+        <div class="counts">
+          <div class="count ok"><div class="n" id="c-ok">0</div>Normal</div>
+          <div class="count warning"><div class="n" id="c-warning">0</div>Outside normal</div>
+          <div class="count critical"><div class="n" id="c-critical">0</div>Critical (medical)</div>
+          <div class="count implausible"><div class="n" id="c-implausible">0</div>Likely entry error</div>
+          <div class="count"><div class="n" id="c-unknown">0</div>No range found</div>
+          <div class="count"><div class="n" id="c-dup">0</div>Repeat entries</div>
+          <div class="count"><div class="n" id="c-corr">0</div>Corrections</div>
+        </div>
+        <p class="hint" id="alert-rate"></p>
+      </div>
+    </section>
+
+    <section>
+      <div class="card-head"><h2>Alerts per day</h2><span class="muted" style="font-size:13px" id="days-label">Last 14 days</span></div>
+      <div class="card-body chart-card" style="border:0" id="per-day"></div>
+    </section>
+
+    <div class="two-col">
+      <section>
+        <div class="card-head"><h2>Alerts by vital sign</h2><span class="muted" style="font-size:13px">All time</span></div>
+        <div class="card-body chart-card" style="border:0" id="by-field"></div>
+      </section>
+      <section>
+        <div class="card-head"><h2>Corrections by reason</h2><span class="muted" style="font-size:13px">All time</span></div>
+        <div class="card-body" id="by-reason"></div>
+      </section>
+    </div>
+
+    <section>
+      <div class="card-head"><h2>Latest readings</h2><span class="muted" style="font-size:13px">All patients · patient identifiers hidden</span></div>
+      <div class="card-body">
+        <div id="recent-filters"></div>
+        <div class="scroll" id="recent"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- accounts -->
+  <div id="tab-accounts" hidden>
+    <section>
+      <div class="card-head"><h2>Waiting for approval</h2></div>
+      <div class="card-body" id="pending"></div>
+    </section>
+
+    <section>
+      <div class="card-head"><h2>Create a staff account</h2></div>
+      <form class="card-body" id="create-form">
+        <div class="grid">
+          <div><label for="u-first">First name</label><input id="u-first" maxlength="60" required></div>
+          <div><label for="u-last">Last name</label><input id="u-last" maxlength="60" required></div>
+          <div><label for="u-email">Email</label><input id="u-email" type="email" required></div>
+          <div><label for="u-role">Role</label><select id="u-role">
+            <option value="rn">RN</option><option value="lvn">LVN</option><option value="cna">CNA</option>
+            <option value="physician">Physician / NP / PA</option><option value="admin">Administrator</option></select></div>
+          <div><label for="u-title">Job title (optional)</label><input id="u-title" maxlength="80"></div>
+          <div><label for="u-pass">Temporary password</label><input id="u-pass" minlength="5" required autocomplete="off">
+            <div class="hint">They must change it at first login.</div></div>
+        </div>
+        <div class="actions"><button class="primary" type="submit">Create account</button></div>
+        <p class="error" id="create-error" role="alert"></p>
+        <p class="notice" id="create-notice"></p>
+      </form>
+    </section>
+
+    <section>
+      <div class="card-head"><h2>All accounts</h2>
+        <input id="acct-filter" type="search" placeholder="Filter by name, email, or role" style="max-width:260px" aria-label="Filter accounts"></div>
+      <div class="card-body">
+        <p class="error" id="acct-error" role="alert"></p>
+        <div class="scroll" id="accounts"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- patients -->
+  <div id="tab-patients" hidden>
+    <div class="two-col">
+      <section>
+        <div class="card-head"><h2>Link a patient account</h2></div>
+        <form class="card-body stack" id="link-form">
+          <p class="hint" style="margin:0">Use this when a patient cannot use an activation code. Prefer an activation code from the chart: it proves the patient was given it by the care team.</p>
+          <div><label for="l-user">Patient account</label><select id="l-user" required></select></div>
+          <div><label for="l-mrn">MRN</label><input id="l-mrn" maxlength="12" required inputmode="numeric"></div>
+          <button class="primary" type="submit">Link</button>
+          <p class="error" id="link-error" role="alert"></p>
+          <p class="notice" id="link-notice"></p>
+        </form>
+      </section>
+      <section>
+        <div class="card-head"><h2>Merge duplicate patients</h2></div>
+        <form class="card-body stack" id="merge-form">
+          <p class="hint" style="margin:0">Moves every reading from the duplicate to the record you keep. The duplicate is kept, hidden from searches, and its old MRN opens the kept record. Every merge is recorded permanently.</p>
+          <div class="grid">
+            <div><label for="m-keep">Keep MRN</label><input id="m-keep" maxlength="12" required inputmode="numeric"></div>
+            <div><label for="m-dupe">Duplicate MRN</label><input id="m-dupe" maxlength="12" required inputmode="numeric"></div>
+          </div>
+          <div><label for="m-reason">Reason</label><textarea id="m-reason" maxlength="500" required placeholder="e.g. Same person; nickname Bob used at second visit"></textarea></div>
+          <button class="danger" type="submit">Merge records</button>
+          <p class="error" id="merge-error" role="alert"></p>
+          <p class="notice" id="merge-notice"></p>
+        </form>
+      </section>
+    </div>
+
+    <section>
+      <div class="card-head"><h2>All patients</h2>
+        <input id="pat-filter" type="search" placeholder="Filter by name, MRN, or DOB" style="max-width:260px" aria-label="Filter patients"></div>
+      <div class="card-body scroll" id="patients"></div>
+    </section>
+
+    <section>
+      <div class="card-head"><h2>Merge history</h2></div>
+      <div class="card-body scroll" id="merges"></div>
+    </section>
+  </div>
+</div>
+
+<!-- One person's entry log -->
+<dialog id="entries-dialog" aria-labelledby="entries-title" style="width:min(900px, calc(100vw - 32px))">
+  <form method="dialog">
+    <div class="card-head"><h2 id="entries-title">Entry log</h2><button class="quiet" value="close">Close</button></div>
+    <div class="card-body scroll" id="entries"></div>
+  </form>
+</dialog>
+
+<script src="/static/common.js"></script>
+<script src="/static/charts.js"></script>
+<script>
+let me = null;
+let accounts = [];
+let patients = [];
+let days = 14;
+
+// tabs
+function showTab(name) {
+  for (const t of ['analytics', 'accounts', 'patients']) el('tab-' + t).hidden = t !== name;
+  for (const b of document.querySelectorAll('#tabs button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+  history.replaceState(null, '', '#' + name);
+  if (name === 'analytics') loadAnalytics();
+  if (name === 'accounts') loadAccounts();
+  if (name === 'patients') loadPatients();
+}
+for (const b of document.querySelectorAll('#tabs button')) b.addEventListener('click', () => showTab(b.dataset.tab));
+
+// Runs an action from a form, showing errors in its error line
+function onSubmit(formId, errorId, action) {
+  el(formId).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    el(errorId).textContent = '';
+    try { await action(); } catch (err) { el(errorId).textContent = err.message; }
+  });
+}
+
+// analytics
+for (const b of document.querySelectorAll('[data-days]')) {
+  b.addEventListener('click', () => {
+    days = parseInt(b.dataset.days, 10);
+    for (const x of document.querySelectorAll('[data-days]')) x.setAttribute('aria-pressed', String(x === b));
+    loadPerDay();
+  });
+}
+
+async function loadAnalytics() {
+  const [counts, dups, byField, reasons] = await Promise.all([
+    api('/analytics/alerts-by-severity'), api('/analytics/duplicates'), api('/analytics/alerts-by-field'),
+    api('/analytics/corrections')]);
+  for (const k of ['ok', 'warning', 'critical', 'implausible', 'unknown']) el('c-' + k).textContent = counts[k] || 0;
+  el('c-dup').textContent = dups.total_flagged || 0;
+  const corrections = Object.values(reasons).reduce((a, b) => a + b, 0);
+  el('c-corr').textContent = corrections;
+  const total = Object.values(counts).reduce((a, b) => a + b, 0);
+  const alerts = (counts.warning || 0) + (counts.critical || 0) + (counts.implausible || 0);
+  el('alert-rate').textContent = total ? `${alerts} of ${total} filed readings raised an alert (${Math.round(alerts / total * 100)} per 100 readings).` : '';
+
+  const fieldCard = el('by-field'); fieldCard.textContent = '';
+  stackedBars(fieldCard, byField);
+
+  const rbox = el('by-reason'); rbox.textContent = '';
+  rbox.appendChild(simpleTable(Object.entries(reasons), [['Reason', ([k]) => REASON_LABELS[k] || k], ['Corrections', ([, n]) => n]], 'history'));
+  rbox.appendChild(make('p', 'hint', 'Many "wrong value typed" corrections on one vital sign can point to a confusing form field or device display.'));
+
+  loadRecent();
+  loadPerDay();
+}
+
+// Latest readings, with the Entered by / From / To filters
+const recentFilter = recentFilters(el('recent-filters'), loadRecent);
+
+async function loadRecent() {
+  try {
+    const recent = await api('/analytics/recent-alerts' + recentFilter.query());
+    recentFilter.describe(recent);
+    const rec = el('recent'); rec.textContent = '';
+    if (!recent.length) return;
+    rec.appendChild(simpleTable(recent, [
+      ['When', r => { const s = make('span', '', r.time_ago); s.title = formatWhen(r.timestamp); return s; }],
+      ['Vital', r => SHORT[r.field_name] || r.field_name], ['Typed in', r => typedValue(r)],
+      ['Result', r => severityTag(r.rule_severity)], ['Repeat check', r => DUPLICATE_LABELS[r.duplicate_status] || 'Not checked'],
+      ['Entered by', r => r.entered_by_name ? r.entered_by_name + ' (' + (ROLE_SHORT[r.entered_by_role] || '') + ')' : 'Unknown'],
+      ['Status', r => r.status === 'corrected' ? 'Replaced by correction' : r.corrects_event_id ? 'Correction' : 'Filed']
+    ], 'history'));
+  } catch (err) { recentFilter.showError(err.message); }
+}
+
+async function loadPerDay() {
+  const card = el('per-day');
+  card.style.opacity = '.5';                       // keep the old chart while the new one loads
+  const data = await api('/analytics/alerts-over-time?days=' + days + '&tz_offset=' + (-new Date().getTimezoneOffset()));
+  card.textContent = '';
+  card.style.opacity = '';
+  el('days-label').textContent = 'Last ' + days + ' days';
+  stackedColumns(card, data);
+}
+
+// accounts
+async function loadAccounts() {
+  accounts = await api('/admin/users');
+  renderPending();
+  renderAccounts();
+}
+
+function renderPending() {
+  const pending = accounts.filter(a => a.status === 'pending');
+  el('pending-count').textContent = pending.length ? '(' + pending.length + ')' : '';
+  const box = el('pending'); box.textContent = '';
+  if (!pending.length) { box.appendChild(make('p', 'empty', 'No requests waiting.')); return; }
+  for (const a of pending) {
+    const card = make('div', 'pending-card');
+    card.appendChild(make('div', 'title', a.first_name + ' ' + a.last_name + ' · ' + a.email));
+    card.appendChild(make('div', 'hint', 'Asked to be: ' + a.role_label + (a.job_title ? ' · ' + a.job_title : '') + ' · requested ' + formatWhen(a.created_at)));
+    const row = make('div', 'acct-actions'); row.style.marginTop = '8px';
+    const sel = roleSelect(a.role, false);
+    sel.setAttribute('aria-label', 'Approve as');
+    const approve = make('button', 'primary', 'Approve'); approve.style.padding = '5px 12px';
+    approve.addEventListener('click', () => act(`/admin/users/${a.id}/approve`, { role: sel.value }));
+    const deny = make('button', 'quiet', 'Deny');
+    deny.addEventListener('click', () => confirm('Deny the request from ' + a.email + '?') &&
+                                         act(`/admin/users/${a.id}/status`, { status: 'deactivated' }));
+    row.appendChild(make('span', 'hint', 'Approve as')); row.appendChild(sel); row.appendChild(approve); row.appendChild(deny);
+    card.appendChild(row);
+    box.appendChild(card);
+  }
+}
+
+function roleSelect(current, includeAdmin) {
+  const sel = make('select');
+  const roles = ['physician', 'rn', 'lvn', 'cna'].concat(includeAdmin ? ['admin'] : []);
+  for (const r of roles) sel.appendChild(new Option(ROLE_SHORT[r], r, false, r === current));
+  return sel;
+}
+
+async function act(path, body) {
+  el('acct-error').textContent = '';
+  try { await api(path, { method: 'POST', body: body || {} }); await loadAccounts(); }
+  catch (err) { el('acct-error').textContent = err.message; }
+}
+
+function renderAccounts() {
+  const q = el('acct-filter').value.trim().toLowerCase();
+  const rows = accounts.filter(a => a.status !== 'pending' &&
+    (!q || [a.first_name, a.last_name, a.email, a.role_label, a.job_title || ''].join(' ').toLowerCase().includes(q)));
+  const box = el('accounts'); box.textContent = '';
+  box.appendChild(simpleTable(rows, [
+    ['Name', a => a.last_name + ', ' + a.first_name],
+    ['Email', a => a.email],
+    ['Role', a => a.role_label + (a.job_title ? ' · ' + a.job_title : '')],
+    ['Status', a => { const s = make('span', 'pill ' + a.status, a.status); if (a.locked) s.textContent += ' · locked'; return s; }],
+    ['Entries', a => a.role === 'patient' ? (a.linked_mrn ? 'MRN ' + a.linked_mrn : 'Not linked') : a.entries + ' filed · ' + a.corrections + ' corrections'],
+    ['Created', a => formatWhen(a.created_at)],
+    ['', a => accountActions(a)]
+  ], 'history'));
+}
+el('acct-filter').addEventListener('input', renderAccounts);
+
+function accountActions(a) {
+  const box = make('div', 'acct-actions');
+  if (a.id === me.id) { box.appendChild(make('span', 'hint', 'This is you')); return box; }
+  if (a.role !== 'patient') {
+    const log = make('button', 'quiet', 'Entry log');
+    log.addEventListener('click', () => showEntries(a));
+    box.appendChild(log);
+    const sel = roleSelect(a.role, true);
+    sel.setAttribute('aria-label', 'Role for ' + a.email);
+    sel.addEventListener('change', () => {
+      if (confirm('Change ' + a.email + ' to ' + ROLE_SHORT[sel.value] + '? They will be logged out.')) act(`/admin/users/${a.id}/role`, { role: sel.value });
+      else sel.value = a.role;
+    });
+    box.appendChild(sel);
+  } else if (a.linked_mrn) {
+    const un = make('button', 'quiet', 'Unlink');
+    un.addEventListener('click', () => confirm('Unlink ' + a.email + ' from MRN ' + a.linked_mrn + '?') && act(`/admin/users/${a.id}/unlink`));
+    box.appendChild(un);
+  }
+  const reset = make('button', 'quiet', 'Reset password');
+  reset.addEventListener('click', () => {
+    const temp = prompt('Temporary password for ' + a.email + ' (at least 5 characters). They must change it at next login.');
+    if (temp) act(`/admin/users/${a.id}/reset-password`, { temporary_password: temp });
+  });
+  box.appendChild(reset);
+  const on = a.status === 'active';
+  const toggle = make('button', 'quiet', on ? 'Deactivate' : 'Reactivate');
+  toggle.addEventListener('click', () => (!on || confirm('Deactivate ' + a.email + '? They are logged out at once.')) &&
+                                         act(`/admin/users/${a.id}/status`, { status: on ? 'deactivated' : 'active' }));
+  box.appendChild(toggle);
+  return box;
+}
+
+async function showEntries(a) {
+  el('entries-title').textContent = 'Entry log: ' + a.first_name + ' ' + a.last_name + ' (' + a.role_label + ')';
+  const box = el('entries'); box.textContent = 'Loading…';
+  el('entries-dialog').showModal();
+  const rows = await api(`/admin/users/${a.id}/entries`);
+  box.textContent = '';
+  if (!rows.length) { box.appendChild(make('p', 'empty', 'Nothing filed yet.')); return; }
+  box.appendChild(simpleTable(rows, [
+    ['When', r => formatWhen(r.timestamp)], ['MRN', r => r.mrn || '—'], ['Vital', r => SHORT[r.field_name] || r.field_name],
+    ['Value', r => typedValue(r)], ['Result', r => severityTag(r.rule_severity)],
+    ['Status', r => r.status === 'corrected' ? 'Replaced by correction' : r.corrects_event_id ? 'Correction' : 'Filed'],
+    ['Correction', r => r.corrects_event_id ? (REASON_LABELS[r.correction_reason] || '') + ': ' + (r.correction_note || '') : '']
+  ], 'history'));
+  box.querySelectorAll('tbody tr td:last-child').forEach(td => td.classList.add('wrap'));
+}
+
+onSubmit('create-form', 'create-error', async () => {
+  el('create-notice').textContent = '';
+  await api('/admin/users', { method: 'POST', body: {
+    first_name: el('u-first').value, last_name: el('u-last').value, email: el('u-email').value, role: el('u-role').value,
+    job_title: el('u-title').value || null, temporary_password: el('u-pass').value } });
+  el('create-notice').textContent = 'Account created for ' + el('u-email').value + '. Give them the temporary password in person.';
+  el('create-form').reset();
+  loadAccounts();
+});
+
+// patients
+async function loadPatients() {
+  const [pats, users, merges] = await Promise.all([api('/admin/patients'), api('/admin/users'), api('/admin/merges')]);
+  patients = pats; accounts = users;
+  renderPatients();
+  const sel = el('l-user'); sel.textContent = '';
+  const unlinked = users.filter(u => u.role === 'patient' && !u.linked_mrn && u.status === 'active');
+  sel.appendChild(new Option(unlinked.length ? 'Choose an unlinked patient account' : 'No unlinked patient accounts', ''));
+  for (const u of unlinked) sel.appendChild(new Option(u.last_name + ', ' + u.first_name + ' · ' + u.email, u.id));
+  const mbox = el('merges'); mbox.textContent = '';
+  if (!merges.length) mbox.appendChild(make('p', 'empty', 'No merges yet.'));
+  else mbox.appendChild(simpleTable(merges, [
+    ['When', m => formatWhen(m.merged_at)], ['Kept MRN', m => m.kept_mrn], ['Merged MRN', m => m.merged_mrn],
+    ['Readings moved', m => m.readings_moved], ['By', m => m.merged_by], ['Reason', m => m.reason]], 'history'));
+}
+
+function renderPatients() {
+  const q = el('pat-filter').value.trim().toLowerCase();
+  const rows = patients.filter(p => !q || [p.first_name, p.last_name, p.mrn, p.dob, formatDob(p.dob)].join(' ').toLowerCase().includes(q));
+  const box = el('patients'); box.textContent = '';
+  if (!rows.length) { box.appendChild(make('p', 'empty', patients.length ? 'No patients match.' : 'No patients yet. Clinicians create them from the chart.')); return; }
+  box.appendChild(simpleTable(rows, [
+    ['Name', p => p.last_name.toUpperCase() + ', ' + p.first_name], ['MRN', p => p.mrn], ['DOB', p => formatDob(p.dob)],
+    ['Sex', p => p.sex], ['Readings', p => p.readings],
+    ['Portal account', p => p.account_email || '—'],
+    ['Record', p => p.merged_into ? 'Merged into ' + p.merged_into_mrn : 'Active'],
+    ['', p => { if (p.merged_into) return ''; const a = make('a', '', 'Open chart'); a.href = '/#' + p.mrn; return a; }]
+  ], 'history'));
+}
+el('pat-filter').addEventListener('input', renderPatients);
+
+onSubmit('link-form', 'link-error', async () => {
+  el('link-notice').textContent = '';
+  if (!el('l-user').value) throw new Error('Choose a patient account.');
+  const r = await api('/admin/link', { method: 'POST', body: { user_id: parseInt(el('l-user').value, 10), mrn: el('l-mrn').value.trim() } });
+  el('link-notice').textContent = 'Linked to MRN ' + r.mrn + '.';
+  el('link-form').reset();
+  loadPatients();
+});
+
+onSubmit('merge-form', 'merge-error', async () => {
+  el('merge-notice').textContent = '';
+  const keep = el('m-keep').value.trim(), dupe = el('m-dupe').value.trim();
+  const a = patients.find(p => p.mrn === keep), b = patients.find(p => p.mrn === dupe);
+  const describe = p => p ? `${p.last_name}, ${p.first_name} (DOB ${formatDob(p.dob)}, ${p.readings} readings)` : 'unknown MRN';
+  if (!confirm(`Keep MRN ${keep}: ${describe(a)}\nMerge MRN ${dupe}: ${describe(b)}\n\nMove all readings and hide ${dupe}?`)) return;
+  const r = await api('/admin/patients/merge', { method: 'POST', body: { keep_mrn: keep, merge_mrn: dupe, reason: el('m-reason').value } });
+  el('merge-notice').textContent = 'Merged. ' + r.readings_moved + ' reading(s) moved to MRN ' + r.kept.mrn + '.';
+  el('merge-form').reset();
+  loadPatients();
+});
+
+// start up
+(async () => {
+  me = await loadUserBar(el('userbar'));
+  const start = location.hash.slice(1);
+  showTab(['accounts', 'patients'].includes(start) ? start : 'analytics');
+  // Show the pending count on the Accounts tab from the start
+  if (start !== 'accounts') { accounts = await api('/admin/users'); renderPending(); }
+})();
+</script>
+</body>
+</html>

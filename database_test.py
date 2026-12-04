@@ -15,10 +15,9 @@ def load_dotenv(dotenv_path=".env"):
             value = value.strip().strip('"').strip("'")
             os.environ.setdefault(key, value)
 
-# Load variables from the .env file
 load_dotenv()
 
-# Build connection string from environment variables — no passwords in code
+# Credentials come from .env
 engine = create_engine(
     f"mysql+pymysql://{os.getenv('DB_USER')}:{os.getenv('DB_PASSWORD')}@{os.getenv('DB_HOST')}/{os.getenv('DB_NAME')}"
 )

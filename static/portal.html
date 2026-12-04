@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Health Record</title>
+<link rel="stylesheet" href="/static/app.css">
+<style>
+  .codeform { display: flex; gap: 10px; flex-wrap: wrap; max-width: 420px; }
+  .codeform input { flex: 1 1 180px; text-transform: uppercase; letter-spacing: .08em; }
+  .summary-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+</style>
+</head>
+<body>
+
+<header class="appbar">
+  <div class="wrap">
+    <div class="brand">My Health Record</div>
+    <div id="userbar"></div>
+  </div>
+</header>
+
+<div class="banner" aria-label="Patient banner" id="banner" hidden>
+  <div class="wrap">
+    <div class="avatar" id="b-initials">?</div>
+    <div>
+      <div class="pname" id="b-name"></div>
+      <div class="pmeta">
+        <span><span class="k">MRN</span><b id="b-mrn">—</b></span>
+        <span><span class="k">DOB</span><b id="b-dob">—</b></span>
+        <span><span class="k">Age</span><b id="b-age">—</b></span>
+        <span><span class="k">Sex</span><b id="b-sex">—</b></span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="wrap">
+
+  <!-- Not linked yet: enter the code from the care team -->
+  <section id="link-section" hidden>
+    <div class="card-head"><h2>Link your medical record</h2></div>
+    <div class="card-body">
+      <p style="margin-top:0">Your account is set up. To see your vital signs, enter the <b>activation code</b> from your care team. It links your account to your medical record.</p>
+      <form class="codeform" id="code-form">
+        <input id="code" maxlength="20" placeholder="ABCD-1234" autocomplete="off" aria-label="Activation code" required>
+        <button class="primary" type="submit">Link my record</button>
+      </form>
+      <p class="error" id="code-error" role="alert"></p>
+    </div>
+  </section>
+
+  <div id="record" hidden>
+    <!-- Progress summary: one tile per vital sign -->
+    <section>
+      <div class="card-head"><h2>Your latest vital signs</h2><span class="muted" style="font-size:13px" id="last-visit"></span></div>
+      <div class="card-body"><div class="summary-list" id="summary"></div></div>
+    </section>
+
+    <section>
+      <div class="card-head"><h2>Trends over time</h2><span class="muted" style="font-size:13px">The shaded band is the normal range for your age and sex</span></div>
+      <div class="card-body">
+        <div id="trend-legend"></div>
+        <div class="chart-grid" id="trends"></div>
+      </div>
+    </section>
+
+    <section>
+      <div class="card-head"><h2>All readings</h2></div>
+      <div class="card-body">
+        <div class="scroll" id="history"></div>
+        <p class="fine">Values corrected by your care team appear crossed out next to the corrected value. Questions about a reading? Ask your care team.</p>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script src="/static/common.js"></script>
+<script src="/static/charts.js"></script>
+<script>
+async function load() {
+  const mine = await api('/me/patient');
+  if (!mine.linked) {
+    el('link-section').hidden = false; el('record').hidden = true; el('banner').hidden = true;
+    if (new URLSearchParams(location.search).get('code') === 'invalid')
+      el('code-error').textContent = 'The activation code you entered at sign-up has expired or was already used. Ask your care team for a new one.';
+    el('code').focus();
+    return;
+  }
+  const p = mine.patient;
+  el('link-section').hidden = true; el('record').hidden = false; el('banner').hidden = false;
+  fillBanner(p);
+  let ranges = {};
+  try { ranges = await api('/reference/ranges?age=' + p.age + '&sex=' + p.sex); } catch (e) { /* no shading */ }
+  const { readings } = await api('/me/readings');
+  renderSummary(readings, ranges);
+  el('trend-legend').textContent = '';
+  if (readings.length) el('trend-legend').appendChild(trendLegend());
+  trendCharts(el('trends'), readings, ranges);
+  renderHistory(readings);
+}
+
+// One tile per vital: latest value, its flag, and the direction since the first reading
+function renderSummary(readings, ranges) {
+  const box = el('summary');
+  box.textContent = '';
+  const current = readings.filter(r => r.status !== 'corrected');
+  if (!current.length) { box.appendChild(make('p', 'empty', 'No vital signs have been recorded yet.')); return; }
+  const latestTime = current.map(r => parseDbTime(r.measured_at)).sort((a, b) => b - a)[0];
+  el('last-visit').textContent = 'Last recorded ' + latestTime.toLocaleDateString([], { dateStyle: 'medium' });
+  for (const v of VITALS) {
+    const rows = current.filter(r => r.field_name === v.key && r.rule_severity !== 'implausible');
+    if (!rows.length) continue;
+    const last = rows[rows.length - 1];
+    const tile = make('div', 'count ' + (['ok', 'warning', 'critical'].includes(last.rule_severity) ? last.rule_severity : ''));
+    tile.appendChild(make('div', '', v.short));
+    tile.appendChild(make('div', 'n', String(last.value)));
+    tile.appendChild(make('div', '', UNIT[v.key] + ' · ' + (SEVERITY_LABELS[last.rule_severity] || '')));
+    if (rows.length > 1) tile.appendChild(make('div', 'muted', trendWords(rows[0].value, last.value, ranges[v.key])));
+    box.appendChild(tile);
+  }
+}
+
+function renderHistory(readings) {
+  const box = el('history');
+  box.textContent = '';
+  if (!readings.length) { box.appendChild(make('p', 'empty', 'No readings yet.')); return; }
+  const rows = readings.slice().reverse();
+  const table = simpleTable(rows, [
+    ['When', r => formatWhen(r.measured_at)],
+    ['Vital sign', r => SHORT[r.field_name] || r.field_name],
+    ['Value', r => typedValue(r)],
+    ['Result', r => severityTag(r.rule_severity)],
+    ['Taken by', r => r.entered_by_name ? r.entered_by_name + ' (' + (ROLE_SHORT[r.entered_by_role] || '') + ')' : '—'],
+    ['Note', r => r.status === 'corrected' ? 'Corrected later' : r.corrects_event_id ? 'Corrected value (' + (REASON_LABELS[r.correction_reason] || '').toLowerCase() + ')' : '']
+  ], 'history');
+  const trs = table.querySelectorAll('tbody tr');
+  rows.forEach((r, i) => { trs[i].children[2].classList.add('v'); if (r.status === 'corrected') trs[i].classList.add('superseded'); });
+  box.appendChild(table);
+}
+
+el('code-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  el('code-error').textContent = '';
+  try {
+    await api('/me/activate', { method: 'POST', body: { code: el('code').value } });
+    history.replaceState(null, '', '/portal');
+    load();
+  } catch (err) { el('code-error').textContent = err.message; }
+});
+
+(async () => { await loadUserBar(el('userbar')); load(); })();
+</script>
+</body>
+</html>

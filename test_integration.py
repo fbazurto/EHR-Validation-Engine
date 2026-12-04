@@ -1,8 +1,7 @@
-# Integration test — tests the full pipeline from FHIR to validation result
+# End-to-end test: FHIR Observation through to the validation result.
 # Requires HAPI FHIR running on localhost:8080 and uvicorn running on localhost:8000
 import requests
 
-# Base URLs for the two servers
 FHIR_BASE = "http://localhost:8080/fhir"
 VALIDATION_BASE = "http://127.0.0.1:8000"
 
@@ -15,9 +14,9 @@ def test_fhir_observation_critical():
     4. Asserts the result is critical
     """
 
-    # Step 1 — create a fake patient in HAPI FHIR
+    # Step 1 - create a fake patient in HAPI FHIR
     patient = {
-        "resourceType": "Patient"
+        "resourceType": "Patient",
         "gender": "female",
         "birthDate": "1979-01-01"
     }
@@ -26,13 +25,11 @@ def test_fhir_observation_critical():
         json=patient,
         headers={"Content-Type": "application/fhir+json"}
     )
-    # Confirm patient was created successfully
     assert patient_response.status_code == 201, "Patient creation failed"
 
-    # Get the patient ID assigned by HAPI FHIR
     patient_id = patient_response.json()["id"]
 
-    # Step 2 — create a fake Observation linked to that patient
+    # Step 2 - create a fake Observation linked to that patient
     observation = {
         "resourceType": "Observation",
         "status": "final",
@@ -43,7 +40,6 @@ def test_fhir_observation_critical():
                 "display": "Systolic blood pressure"
             }]
         },
-        # Link to the patient created above
         "subject": {
             "reference": f"Patient/{patient_id}"
         },
@@ -56,15 +52,14 @@ def test_fhir_observation_critical():
         }
     }
 
-    # Step 3 — send the Observation to the validation engine
+    # Step 3 - send the Observation to the validation engine
     validation_response = requests.post(
         f"{VALIDATION_BASE}/validate/fhir-observation",
         json=observation
     )
-    # Confirm the validation engine responded successfully
     assert validation_response.status_code == 200, "Validation request failed"
 
-    # Step 4 — assert the result is critical
+    # Step 4 - assert the result is critical
     result = validation_response.json()
     assert result["severity"] == "critical", f"Expected critical, got {result['severity']}"
     assert result["valid"] == False, "Expected valid to be False"

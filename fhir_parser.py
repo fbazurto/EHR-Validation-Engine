@@ -1,6 +1,4 @@
-# the FHIR integration layer that 
-# extracts data from an Observation 
-# and looks up the patient's age and sex:
+# Extracts vital sign data from a FHIR Observation and looks up the patient's age and sex.
 import requests
 from datetime import date
 
@@ -24,7 +22,6 @@ def parse_observation(observation_json):
     Returns a dictionary ready to pass into ValidationService.
     """
 
-    # Extract the LOINC code from the observation
     loinc_code = observation_json["code"]["coding"][0]["code"]
 
     # Convert the LOINC code to the field name used in the database
@@ -32,7 +29,6 @@ def parse_observation(observation_json):
     if not field_name:
         return {"error": f"Unknown LOINC code: {loinc_code}"}
 
-    # Extract the numeric value from the observation
     value = observation_json["valueQuantity"]["value"]
 
     # Extract the patient ID from the subject reference (ex. "Patient/1001")
@@ -56,7 +52,6 @@ def parse_observation(observation_json):
         (today.month, today.day) < (birth_date.month, birth_date.day)
     )
 
-    # Return everything ValidationService needs
     return {
         "field": field_name,
         "value": value,

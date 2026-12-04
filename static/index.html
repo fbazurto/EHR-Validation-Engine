@@ -3,399 +3,849 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Vital Sign Validation Engine</title>
+<title>Vitals Chart</title>
+<link rel="stylesheet" href="/static/app.css">
 <style>
-  /* Colors are stored as variables so light and dark mode share one stylesheet */
-  :root {
-    color-scheme: light dark;
-    --paper: #f3f6f9;  --surface: #ffffff;  --ink: #16324a;  --muted: #5b6b7a;  --line: #d3dce5;
-    --action: #0f766e; --action-ink: #ffffff;
-    --ok: #1e7b4d;   --ok-bg: #e4f4ea;
-    --warn: #8a5a00; --warn-bg: #fff3cf;
-    --crit: #b42318; --crit-bg: #fde7e4;
-    --unk: #52616f;  --unk-bg: #e8edf2;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --paper: #0f1b26;  --surface: #172836;  --ink: #e6edf3;  --muted: #9db0c0;  --line: #2c4256;
-      --action: #3fb6a8; --action-ink: #06211e;
-      --ok: #6fd39b;   --ok-bg: #143524;
-      --warn: #f0c45c; --warn-bg: #3d3210;
-      --crit: #ff9c8f; --crit-bg: #44201b;
-      --unk: #9db0c0;  --unk-bg: #24384a;
-    }
-  }
-
-  /* Page basics */
-  * { box-sizing: border-box; }
-  body { margin: 0; padding: 28px 18px 48px; background: var(--paper); color: var(--ink);
-         font-family: "Segoe UI", system-ui, -apple-system, Roboto, sans-serif; line-height: 1.45; }
-  .wrap { max-width: 860px; margin: 0 auto; }
-  h1 { font-size: 26px; font-weight: 600; margin: 0 0 6px; letter-spacing: -0.01em; }
-  h2 { font-size: 17px; font-weight: 600; margin: 0 0 14px; }
-  .lead { color: var(--muted); margin: 0 0 14px; max-width: 62ch; }
-
-  /* System status line at the top */
-  .status { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 14px; margin-bottom: 22px; }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--unk); flex: none; }
-  .dot.ready { background: var(--ok); }
-  .dot.down { background: var(--crit); }
-
-  section { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 20px; margin-bottom: 18px; }
-
-  /* The entry form */
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 14px; }
-  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 5px; }
-  input, select { width: 100%; padding: 9px 10px; font: inherit; color: var(--ink); background: var(--surface);
-                  border: 1px solid var(--line); border-radius: 4px; }
-  input:focus, select:focus, button:focus-visible { outline: 3px solid var(--action); outline-offset: 1px; }
-  select:disabled { opacity: .55; }
-
-  /* The value box is the main thing on the page, so it is larger than the rest */
-  #value { font-size: 28px; font-weight: 600; font-variant-numeric: tabular-nums; padding: 6px 10px; }
-
-  button { font: inherit; cursor: pointer; border-radius: 4px; border: 1px solid transparent; }
-  .primary { background: var(--action); color: var(--action-ink); padding: 11px 20px; font-weight: 600; margin-top: 16px; }
-  .quiet { background: transparent; color: var(--ink); border-color: var(--line); padding: 5px 10px; font-size: 13px; }
-  .examples { margin-top: 14px; font-size: 13px; color: var(--muted); display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-
-  /* Result and duplicate notices. The class name sets the color. */
-  .notice { display: none; margin-top: 16px; padding: 14px 16px; border-left: 6px solid var(--unk); background: var(--unk-bg); border-radius: 0 4px 4px 0; }
-  .notice.ok       { border-color: var(--ok);   background: var(--ok-bg); }
-  .notice.warning  { border-color: var(--warn); background: var(--warn-bg); }
-  .notice.critical { border-color: var(--crit); background: var(--crit-bg); }
-  .notice .head { font-weight: 600; margin-bottom: 4px; }
-  .notice .small { font-size: 13px; color: var(--muted); margin-top: 8px; }
-
-  /* Summary boxes */
-  .counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; }
-  .count { padding: 12px; border-radius: 4px; background: var(--unk-bg); font-size: 13px; }
-  .count .n { font-size: 30px; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.1; }
-  .count.ok { background: var(--ok-bg); } .count.warning { background: var(--warn-bg); } .count.critical { background: var(--crit-bg); }
-
-  /* Recent readings table. It scrolls sideways on a phone instead of breaking the page. */
-  .scroll { overflow-x: auto; }
-  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
-  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-  th { color: var(--muted); font-weight: 600; }
-  .tag { padding: 2px 8px; border-radius: 3px; font-weight: 600; background: var(--unk-bg); color: var(--unk); }
-  .tag.ok { background: var(--ok-bg); color: var(--ok); } .tag.warning { background: var(--warn-bg); color: var(--warn); }
-  .tag.critical { background: var(--crit-bg); color: var(--crit); }
-  .fine { font-size: 12px; color: var(--muted); margin: 12px 0 0; max-width: 75ch; }
+  .searchbar { display: flex; gap: 10px; flex-wrap: wrap; }
+  .searchbar input { flex: 1 1 260px; }
+  .match { border-left: 4px solid var(--warn); }
+  .match.exact { border-left-color: var(--crit); }
+  .check-state { font-size: 13px; }
+  .check-state.ready { color: var(--ok); font-weight: 600; }
+  .check-state.stale { color: var(--warn); font-weight: 600; }
+  fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+  fieldset:disabled { opacity: .55; }
+  .sigline { font-size: 13px; background: var(--banner); padding: 10px 12px; border-radius: 4px; }
+  .preview { margin-top: 10px; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>Vital Sign Validation Engine</h1>
-  <p class="lead">Type a vital sign reading. The system checks it against reference ranges for the patient's age and sex, converts units, and looks for repeat entries before the reading would be saved to a record.</p>
 
-  <!-- System status: filled in by checkSystem() below -->
-  <div class="status">
-    <span class="dot" id="dot"></span>
-    <span id="statusText">Checking the system…</span>
-    <button class="quiet" onclick="checkSystem()">Check system again</button>
+<header class="appbar">
+  <div class="wrap">
+    <div class="brand">Vital Sign Validation</div>
+    <div class="status">
+      <span class="dot" id="dot"></span>
+      <span id="statusText">Checking the system…</span>
+    </div>
+    <div id="userbar"></div>
   </div>
+</header>
 
-  <!-- SECTION 1: the reading the user types in -->
-  <section>
-    <h2>Enter a reading</h2>
-    <div class="grid">
-      <div>
-        <label for="patient">Patient ID (made up, for example P001)</label>
-        <input id="patient" type="text" maxlength="50" placeholder="P001" autocomplete="off">
-      </div>
-      <div>
-        <label for="field">Vital sign</label>
-        <!-- The options are loaded from the database by loadFields() -->
-        <select id="field" onchange="updateUnitBox()"></select>
-      </div>
-      <div>
-        <label for="value">Value</label>
-        <input id="value" type="number" step="any" inputmode="decimal" placeholder="0" autocomplete="off">
-      </div>
-      <div>
-        <label for="unit">Unit you typed it in</label>
-        <select id="unit">
-          <option value="">Standard unit</option>
-          <option value="F">Fahrenheit</option>
-          <option value="C">Celsius</option>
-        </select>
-      </div>
-      <div>
-        <label for="age">Patient age in years</label>
-        <input id="age" type="number" min="0" max="120" value="45">
-      </div>
-      <div>
-        <label for="sex">Sex</label>
-        <select id="sex">
-          <option value="F">Female</option>
-          <option value="M">Male</option>
-        </select>
+<!-- Patient banner: always shows whose chart is open -->
+<div class="banner" aria-label="Patient banner">
+  <div class="wrap">
+    <div class="avatar" id="b-initials">?</div>
+    <div>
+      <div class="pname" id="b-name">No patient selected</div>
+      <div class="pmeta">
+        <span><span class="k">MRN</span><b id="b-mrn">—</b></span>
+        <span><span class="k">DOB</span><b id="b-dob">—</b></span>
+        <span><span class="k">Age</span><b id="b-age">—</b></span>
+        <span><span class="k">Sex</span><b id="b-sex">—</b></span>
+        <span><span class="k">Portal</span><b id="b-portal">—</b></span>
       </div>
     </div>
+    <button class="quiet banner-edit" type="button" id="edit-btn" disabled>Edit details</button>
+  </div>
+</div>
 
-    <button class="primary" onclick="checkReading()">Check this reading</button>
+<div class="wrap">
 
-    <!-- These only fill in the form. The user still presses "Check this reading". -->
-    <div class="examples">
-      <span>Fill the form with an example:</span>
-      <button class="quiet" onclick="fillExample('systolic_bp',118,'')">Normal blood pressure</button>
-      <button class="quiet" onclick="fillExample('systolic_bp',225,'')">Typing mistake (225)</button>
-      <button class="quiet" onclick="fillExample('temperature_f',37,'C')">Temperature in Celsius</button>
-    </div>
-
-    <!-- The range check answer appears here -->
-    <div class="notice" id="result"></div>
-    <!-- The duplicate check answer appears here -->
-    <div class="notice" id="duplicate"></div>
-  </section>
-
-  <!-- SECTION 2: totals for everything checked so far -->
+  <!-- Find or create a patient -->
   <section>
-    <h2>All readings checked so far</h2>
-    <div class="counts">
-      <div class="count ok"><div class="n" id="c-ok">0</div>OK</div>
-      <div class="count warning"><div class="n" id="c-warning">0</div>Warning</div>
-      <div class="count critical"><div class="n" id="c-critical">0</div>Critical</div>
-      <div class="count"><div class="n" id="c-unknown">0</div>No range found</div>
-      <div class="count"><div class="n" id="c-dup">0</div>Flagged as repeat entries</div>
+    <div class="card-head"><h2>Find a patient</h2><span class="muted" style="font-size:13px">Search by name, MRN, or date of birth</span></div>
+    <div class="card-body">
+      <form class="searchbar" id="search-form">
+        <input id="q" type="search" placeholder="e.g. Rivera, Ana · 10482917 · 03/14/1981" maxlength="100" autocomplete="off" aria-label="Search patients">
+        <button class="primary" type="submit">Search</button>
+        <button class="quiet" type="button" id="new-patient-btn">New patient</button>
+      </form>
+      <p class="error" id="search-error" role="alert"></p>
+      <div class="results" id="results"></div>
+
+      <!-- New patient form: the MRN is assigned by the system -->
+      <form id="new-form" hidden style="margin-top:16px">
+        <h2 style="margin-bottom:10px">New patient</h2>
+        <div class="grid">
+          <div><label for="n-last">Last name</label><input id="n-last" maxlength="60" required autocomplete="off"></div>
+          <div><label for="n-first">First name</label><input id="n-first" maxlength="60" required autocomplete="off"></div>
+          <div><label for="n-dob">Date of birth</label><input id="n-dob" type="date" required></div>
+          <div><label for="n-sex">Sex</label><select id="n-sex"><option value="F">Female</option><option value="M">Male</option></select></div>
+        </div>
+        <p class="hint">The MRN is assigned automatically. Existing records with the same birth date or a similar name are shown before anything is created.</p>
+        <div class="actions">
+          <button class="primary" type="submit">Create patient</button>
+          <button class="quiet" type="button" id="new-cancel">Cancel</button>
+        </div>
+        <p class="error" id="new-error" role="alert"></p>
+        <div id="matches"></div>
+      </form>
     </div>
   </section>
 
-  <!-- SECTION 3: the latest ten readings. Patient IDs are never shown here. -->
+  <!-- Vitals flowsheet. Check first (nothing saved), then file. -->
   <section>
-    <h2>Latest readings</h2>
-    <div class="scroll">
-      <table>
-        <thead><tr><th>Time</th><th>Vital sign</th><th>Typed in</th><th>Checked as</th><th>Result</th><th>Repeat entry check</th></tr></thead>
-        <tbody id="recent"></tbody>
-      </table>
+    <div class="card-head">
+      <h2>Vital signs</h2>
+      <span class="check-state" id="check-state">Select a patient to enter vitals.</span>
     </div>
-    <p class="fine">Made-up patient data only. The ranges are demonstration values from published references and are not clinical guidance. "Critical" is a data-checking level, not a medical emergency label. Nothing is ever blocked or deleted: the system reports, and a person decides.</p>
+    <fieldset class="card-body" id="vitals-fieldset" disabled>
+      <div class="scroll">
+        <table class="flowsheet">
+          <thead><tr><th>Vital</th><th>Value</th><th>Normal for this patient</th><th>Flag</th></tr></thead>
+          <tbody id="vitals"></tbody>
+        </table>
+      </div>
+      <div class="actions">
+        <button class="primary" type="button" id="check-btn">Check vitals</button>
+        <button class="primary" type="button" id="file-btn" disabled>File vitals</button>
+        <button class="quiet" type="button" id="clear-btn">Clear</button>
+        <span class="muted" style="font-size:13px">Check shows every warning before anything is saved. Fix a typo, check again, then file.</span>
+      </div>
+      <div class="examples">
+        <span>Fill with an example:</span>
+        <button class="quiet" type="button" data-example="normal">Normal adult</button>
+        <button class="quiet" type="button" data-example="crisis">Hypertensive crisis</button>
+        <button class="quiet" type="button" data-example="typo">Typing mistakes</button>
+        <button class="quiet" type="button" data-example="celsius">Temp in Celsius</button>
+      </div>
+    </fieldset>
+  </section>
+
+  <!-- Alerts from the last check or filing -->
+  <section>
+    <div class="card-head"><h2>Alerts</h2><span class="muted" style="font-size:13px" id="alerts-when"></span></div>
+    <div class="card-body" id="alerts"><p class="empty">Check vitals to see alerts here.</p></div>
+  </section>
+
+  <!-- Trends for this patient -->
+  <section>
+    <div class="card-head"><h2>Trends</h2><span class="muted" style="font-size:13px">Current values only · corrected readings use the corrected value</span></div>
+    <div class="card-body">
+      <div id="trend-legend"></div>
+      <div class="chart-grid" id="trends"><p class="empty">Select a patient to see trends.</p></div>
+    </div>
+  </section>
+
+  <!-- This patient's reading history, with corrections -->
+  <section>
+    <div class="card-head">
+      <h2>Reading history</h2>
+      <span><button class="quiet" type="button" id="code-btn" disabled>Portal activation code</button></span>
+    </div>
+    <div class="card-body">
+      <p class="hint" style="margin-top:0">You can correct readings you filed within the last <span id="window-hours">12</span> hours. Older readings, or readings someone else filed, can only be corrected by an administrator. The original stays in the record.</p>
+      <div class="scroll"><div id="history"><p class="empty">Select a patient.</p></div></div>
+    </div>
+  </section>
+
+  <!-- Totals for everything filed so far -->
+  <section>
+    <div class="card-head"><h2>All readings filed so far</h2><span class="muted" style="font-size:13px">Corrected readings are counted once, at their corrected value</span></div>
+    <div class="card-body">
+      <div class="counts">
+        <div class="count ok"><div class="n" id="c-ok">0</div>Normal</div>
+        <div class="count warning"><div class="n" id="c-warning">0</div>Outside normal</div>
+        <div class="count critical"><div class="n" id="c-critical">0</div>Critical (medical)</div>
+        <div class="count implausible"><div class="n" id="c-implausible">0</div>Likely entry error</div>
+        <div class="count"><div class="n" id="c-unknown">0</div>No range found</div>
+        <div class="count"><div class="n" id="c-dup">0</div>Repeat entries</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Readings the logged-in clinician filed, with the patient, filterable by date and time.
+       Only ever the viewer's own entries (the server enforces this). -->
+  <section>
+    <div class="card-head"><h2>My recent entries</h2><span class="muted" style="font-size:13px">Readings you filed · select a patient to open their chart</span></div>
+    <div class="card-body">
+      <div id="recent-filters"></div>
+      <div class="scroll">
+        <table class="recent">
+          <thead><tr><th>When</th><th>Patient</th><th>Vital</th><th>Typed in</th><th>Checked as</th><th>Result</th><th>Repeat entry check</th></tr></thead>
+          <tbody id="recent"></tbody>
+        </table>
+      </div>
+      <p class="fine"><b>Critical</b> means a possible reading that may be a medical emergency. <b>Likely entry error</b> means a value no real measurement could produce, so check the entry first.
+        Crossed-out rows were replaced by a correction. You can correct your own readings from the patient's chart for 12 hours after filing.</p>
+    </div>
   </section>
 </div>
 
+<!-- Edit patient details: name, date of birth, sex. A reason is required and every change is recorded. -->
+<dialog id="edit-dialog" aria-labelledby="edit-title">
+  <form method="dialog" id="edit-form">
+    <div class="card-head"><h2 id="edit-title">Edit patient details</h2><button class="quiet" value="cancel" formnovalidate>Close</button></div>
+    <div class="card-body stack">
+      <div class="sigline" id="e-mrn"></div>
+      <div class="grid">
+        <div><label for="e-last">Last name</label><input id="e-last" maxlength="60" required autocomplete="off"></div>
+        <div><label for="e-first">First name</label><input id="e-first" maxlength="60" required autocomplete="off"></div>
+        <div><label for="e-dob">Date of birth</label><input id="e-dob" type="date" required></div>
+        <div><label for="e-sex">Sex</label><select id="e-sex"><option value="F">Female</option><option value="M">Male</option></select></div>
+      </div>
+      <div><label for="e-reason">Reason for the change</label>
+        <textarea id="e-reason" maxlength="500" required placeholder="e.g. First and last name were swapped at registration"></textarea></div>
+      <p class="hint" style="margin:0">The MRN stays the same. A new date of birth or sex changes the normal ranges for new readings; readings already filed keep the result they were checked with.</p>
+      <p class="error" id="e-error" role="alert"></p>
+      <div id="e-matches"></div>
+      <div class="actions" style="margin-top:4px">
+        <button class="primary" type="button" id="e-save">Save changes</button>
+      </div>
+      <div>
+        <h3 class="edit-history-title">Change history</h3>
+        <div id="e-history"></div>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<!-- Correction dialog: a signed, dated, reasoned correction -->
+<dialog id="correct-dialog" aria-labelledby="correct-title">
+  <form method="dialog" id="correct-form">
+    <div class="card-head"><h2 id="correct-title">Correct a reading</h2><button class="quiet" value="cancel" formnovalidate>Close</button></div>
+    <div class="card-body stack">
+      <div id="correct-original" class="sigline"></div>
+      <div><label for="k-reason">Reason</label>
+        <select id="k-reason" required>
+          <option value="wrong_value">Wrong value typed</option>
+          <option value="wrong_unit">Wrong unit</option>
+          <option value="wrong_vital">Wrong vital sign selected</option>
+          <option value="wrong_patient">Filed on the wrong patient</option>
+        </select></div>
+      <div id="k-value-row"><label for="k-value">Correct value</label>
+        <div class="valuecell"><input id="k-value" type="number" step="any" inputmode="decimal" autocomplete="off">
+          <select id="k-unit" hidden><option value="F">°F</option><option value="C">°C</option></select>
+          <span class="unit" id="k-unit-label"></span></div>
+        <div class="hint" id="k-value-hint"></div></div>
+      <div id="k-field-row" hidden><label for="k-field">Correct vital sign</label><select id="k-field"></select></div>
+      <div id="k-mrn-row" hidden><label for="k-mrn">MRN of the right patient</label><input id="k-mrn" maxlength="12" autocomplete="off" inputmode="numeric"></div>
+      <div><label for="k-note">Explanation</label><textarea id="k-note" maxlength="500" required placeholder="What happened, in a sentence"></textarea></div>
+      <div class="sigline" id="k-sig-text"></div>
+      <div><label for="k-pass">Your password (signature)</label><input id="k-pass" type="password" autocomplete="current-password" required></div>
+      <div class="actions" style="margin-top:4px">
+        <button class="quiet" type="button" id="k-check">Check corrected value</button>
+        <button class="primary" type="button" id="k-sign">Sign and file correction</button>
+      </div>
+      <div class="preview" id="k-preview"></div>
+      <p class="error" id="k-error" role="alert"></p>
+    </div>
+  </form>
+</dialog>
+
+<!-- Activation code dialog -->
+<dialog id="code-dialog" aria-labelledby="code-title">
+  <form method="dialog">
+    <div class="card-head"><h2 id="code-title">Patient portal activation code</h2><button class="quiet" value="close">Close</button></div>
+    <div class="card-body">
+      <p style="margin-top:0">Give this code to <b id="code-name"></b>. They enter it when signing up (or later in the portal) to see their own vital signs.</p>
+      <div class="code-box" id="code-value"></div>
+      <p class="hint">Works once. Expires <span id="code-expires"></span> (30 days). It is shown only now; making a new code cancels this one.</p>
+    </div>
+  </form>
+</dialog>
+
+<script src="/static/common.js"></script>
+<script src="/static/charts.js"></script>
 <script>
-// Friendly names for the vital signs. If the database has a field that is not
-// listed here, the page shows the raw database name instead.
-const FIELD_LABELS = {
-  systolic_bp: 'Systolic blood pressure (mmHg)',
-  diastolic_bp: 'Diastolic blood pressure (mmHg)',
-  heart_rate: 'Heart rate (beats per minute)',
-  respiratory_rate: 'Respiratory rate (breaths per minute)',
-  oxygen_saturation: 'Oxygen saturation (%)',
-  temperature_f: 'Temperature'
-};
+let me = null;              // the logged-in user
+let patient = null;         // the open patient
+let ranges = {};            // reference ranges for the open patient
+let lastCheck = null;       // the exact readings that were last checked (JSON), so filing matches what was checked
+let readingsById = {};
 
-// Plain-language names for the duplicate check answers
-const DUPLICATE_LABELS = {
-  not_checked: 'Not checked',
-  not_duplicate: 'No repeat found',
-  possible_duplicate: 'Possible repeat',
-  probable_duplicate: 'Probable repeat',
-  exact_duplicate: 'Exact repeat'
-};
-
-// Small helper: get a page element by its id
-function el(id) { return document.getElementById(id); }
-
-// Ask the server whether it and the database are ready, and show the answer
+// system status
 async function checkSystem() {
-  el('dot').className = 'dot';
-  el('statusText').textContent = 'Checking the system…';
   try {
     const health = await (await fetch('/health')).json();
-    if (health.database === 'connected') {
-      el('dot').className = 'dot ready';
-      el('statusText').textContent = 'System ready. Validation service running and database connected.';
-    } else {
-      el('dot').className = 'dot down';
-      el('statusText').textContent = 'Validation service running, but the database cannot be reached. Readings cannot be checked until it is.';
-    }
+    const ok = health.database === 'connected';
+    el('dot').className = 'dot ' + (ok ? 'ready' : 'down');
+    el('statusText').textContent = ok ? 'System ready' : 'Database not reachable';
   } catch (err) {
     el('dot').className = 'dot down';
-    el('statusText').textContent = 'The validation service is not answering. It has to be started on the host computer.';
+    el('statusText').textContent = 'Validation service not answering';
   }
 }
 
-// Fill the vital sign dropdown from the database, so the form only offers
-// vital signs the system has reference ranges for
-async function loadFields() {
-  let fields;
-  try {
-    fields = await (await fetch('/reference/fields')).json();
-    if (!Array.isArray(fields) || fields.length === 0) throw new Error('empty list');
-  } catch (err) {
-    // If the list cannot be loaded, fall back to the known vital signs
-    fields = Object.keys(FIELD_LABELS);
-  }
-  const select = el('field');
-  select.textContent = '';
-  for (const name of fields) {
-    const option = document.createElement('option');
-    option.value = name;
-    option.textContent = FIELD_LABELS[name] || name;
-    select.appendChild(option);
-  }
-  updateUnitBox();
-}
-
-// The unit choice only matters for temperature, so the box is switched off for other vital signs
-function updateUnitBox() {
-  const isTemperature = el('field').value === 'temperature_f';
-  el('unit').disabled = !isTemperature;
-  if (!isTemperature) el('unit').value = '';
-}
-
-// Put an example into the form. It does NOT submit: the user presses the button.
-function fillExample(field, value, unit) {
-  el('field').value = field;
-  updateUnitBox();
-  el('value').value = value;
-  el('unit').value = unit;
-  if (!el('patient').value) el('patient').value = 'P001';
-  el('value').focus();
-}
-
-// Show a message in one of the two notice boxes
-function showNotice(id, level, head, body, small) {
-  const box = el(id);
-  box.className = 'notice ' + level;
-  box.style.display = 'block';
+// search and create
+el('search-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  el('search-error').textContent = '';
+  const box = el('results');
   box.textContent = '';
-  for (const [cls, text] of [['head', head], ['', body], ['small', small]]) {
-    if (!text) continue;
-    const div = document.createElement('div');
-    if (cls) div.className = cls;
-    div.textContent = text;   // textContent means typed text is never treated as HTML
-    box.appendChild(div);
-  }
-}
-
-// Send what the user typed to the API and show both answers
-async function checkReading() {
-  el('duplicate').style.display = 'none';
-  const valueText = el('value').value.trim();
-  const ageText = el('age').value.trim();
-
-  // Stop early if a required box is empty
-  if (valueText === '' || ageText === '') {
-    showNotice('result', '', 'Something is missing', 'Type a value and a patient age, then check the reading again.');
-    return;
-  }
-
-  // Build the JSON the API expects. unit and patient_id are left out when empty.
-  const body = {
-    field: el('field').value,
-    value: parseFloat(valueText),
-    age: parseInt(ageText, 10),
-    sex: el('sex').value
-  };
-  if (el('unit').value) body.unit = el('unit').value;
-  const patient = el('patient').value.trim();
-  if (patient) body.patient_id = patient;
-
   try {
-    const response = await fetch('/validate/vitals', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    });
+    const found = await api('/patients/search?q=' + encodeURIComponent(el('q').value));
+    if (!found.length) { box.appendChild(make('p', 'empty', 'No patients match. Check the spelling, or create a new patient.')); return; }
+    for (const p of found) box.appendChild(patientRow(p, 'Open chart'));
+  } catch (err) { el('search-error').textContent = err.message; }
+});
 
-    // 422 means the server rejected the entries (for example an age above 120)
-    if (response.status === 422) {
-      showNotice('result', '', 'An entry is not valid', 'The value must be a number and the age must be between 0 and 120. Fix the entry and check the reading again.');
-      return;
-    }
-    if (!response.ok) throw new Error('status ' + response.status);
+function patientRow(p, actionText, extraClass, reasons) {
+  const row = make('button', 'result-row ' + (extraClass || ''));
+  row.type = 'button';
+  const left = make('div');
+  left.appendChild(make('div', '', p.last_name.toUpperCase() + ', ' + p.first_name));
+  left.appendChild(make('div', 'meta', 'MRN ' + p.mrn + ' · DOB ' + formatDob(p.dob) + ' · ' + ageLabel(p.dob) + ' · ' + (p.sex === 'F' ? 'Female' : 'Male')));
+  if (reasons) left.appendChild(make('div', 'meta', 'Why shown: ' + reasons.join(', ')));
+  row.appendChild(left);
+  row.appendChild(make('span', 'muted', actionText + ' →'));
+  row.addEventListener('click', () => { openPatient(p.mrn); el('results').textContent = ''; el('new-form').hidden = true; });
+  return row;
+}
 
-    const data = await response.json();
-    showResult(data);
-    showDuplicate(data.duplicate);
+el('new-patient-btn').addEventListener('click', () => {
+  el('new-form').hidden = false; el('matches').textContent = ''; el('new-error').textContent = '';
+  // Carry a typed name over from the search box
+  const words = el('q').value.split(/[\s,]+/).filter(Boolean);
+  if (words.length === 2 && !/\d/.test(el('q').value)) { el('n-last').value = words[0]; el('n-first').value = words[1]; }
+  el('n-last').focus();
+});
+el('new-cancel').addEventListener('click', () => { el('new-form').hidden = true; });
+
+el('new-form').addEventListener('submit', (e) => { e.preventDefault(); createPatient(false); });
+
+async function createPatient(confirmNew) {
+  el('new-error').textContent = '';
+  const body = { first_name: el('n-first').value, last_name: el('n-last').value, dob: el('n-dob').value,
+                 sex: el('n-sex').value, confirm_new: confirmNew };
+  try {
+    const p = await api('/patients', { method: 'POST', body });
+    el('new-form').reset(); el('new-form').hidden = true; el('matches').textContent = '';
+    openPatient(p.mrn);
   } catch (err) {
-    showNotice('result', 'critical', 'The reading could not be checked', 'The validation service did not answer (' + err.message + '). Use "Check system again" at the top of the page.');
-  }
-
-  // Refresh the totals and the table so the new reading appears
-  loadDashboard();
-}
-
-// Show the range check answer
-function showResult(data) {
-  const heads = { ok: 'Reading checked: OK', warning: 'Reading checked: warning',
-                  critical: 'Reading checked: critical', unknown: 'Reading checked: no range found' };
-  const level = data.severity === 'unknown' ? '' : data.severity;
-  const small = 'Typed in: ' + data.submitted_value + ' ' + (data.submitted_unit || '') +
-                '   |   Checked as: ' + data.normalized_value + ' ' + (data.normalized_unit || '');
-  showNotice('result', level, heads[data.severity] || data.severity, data.message, small);
-}
-
-// Show the duplicate check answer
-function showDuplicate(dup) {
-  if (!dup) return;
-  const label = DUPLICATE_LABELS[dup.duplicate_status] || dup.duplicate_status;
-  const flagged = ['possible_duplicate', 'probable_duplicate', 'exact_duplicate'].includes(dup.duplicate_status);
-  const reasons = (dup.reasons || []).join(', ');
-  if (flagged) {
-    showNotice('duplicate', 'warning', 'Repeat entry check: ' + label, 'Why: ' + reasons + '.', dup.note);
-  } else if (dup.duplicate_status === 'not_checked') {
-    showNotice('duplicate', '', 'Repeat entry check: ' + label, 'Type a patient ID to have repeat entries checked.');
-  } else {
-    showNotice('duplicate', 'ok', 'Repeat entry check: ' + label, reasons + '.');
+    if (err.status === 409 && err.detail && err.detail.matches) return showMatches(err.detail.matches);
+    el('new-error').textContent = err.message;
   }
 }
 
-// Load the totals and the latest readings table
+// Possible existing patients: pick one, or confirm this really is someone new
+function showMatches(matches) {
+  const box = el('matches');
+  box.textContent = '';
+  const exact = matches.some(m => m.exact);
+  const card = make('div', 'alert ' + (exact ? 'critical' : 'warning'));
+  card.appendChild(make('div', 'title', exact ? 'A patient with the same name, date of birth, and sex already exists'
+                                              : 'Possible existing patient'));
+  card.appendChild(make('div', 'msg', 'Creating a second record for the same person splits their history. Open the existing record if it is the same person.'));
+  box.appendChild(card);
+  const list = make('div', 'results');
+  for (const m of matches) list.appendChild(patientRow(m, 'Same person: open', 'match' + (m.exact ? ' exact' : ''), m.reasons));
+  box.appendChild(list);
+  const confirm = make('button', 'quiet', 'None of these. Create a new patient');
+  confirm.type = 'button';
+  confirm.style.marginTop = '10px';
+  confirm.addEventListener('click', () => createPatient(true));
+  box.appendChild(confirm);
+}
+
+// open a patient
+async function openPatient(mrn) {
+  try {
+    patient = await api('/patients/' + encodeURIComponent(mrn));
+  } catch (err) { el('search-error').textContent = err.message; return; }
+  history.replaceState(null, '', '#' + patient.mrn);
+  fillBanner(patient);
+  el('b-portal').textContent = patient.has_portal_account ? 'Linked' : 'Not linked';
+  el('vitals-fieldset').disabled = false;
+  el('code-btn').disabled = patient.has_portal_account;
+  el('edit-btn').disabled = false;
+  clearVitals();
+  el('alerts').textContent = ''; el('alerts').appendChild(make('p', 'empty', 'Check vitals to see alerts here.'));
+  el('alerts-when').textContent = '';
+  setCheckState('Enter vitals, then press Check.', '');
+  if (patient.merged_from) el('search-error').textContent = 'MRN ' + patient.merged_from + ' was merged into this record.';
+  await loadRanges();
+  await loadHistory();
+  el('v-systolic_bp').focus();
+}
+
+// The normal range column for the open patient's age and sex
+async function loadRanges() {
+  ranges = {};
+  try { ranges = await api('/reference/ranges?age=' + patient.age + '&sex=' + patient.sex); } catch (e) { /* dashes */ }
+  for (const v of VITALS) {
+    const r = ranges[v.key];
+    el('r-' + v.key).textContent = r ? (r.low + '–' + r.high + (v.unit === 'temp' ? ' °F' : '')) : '—';
+  }
+}
+
+async function loadHistory() {
+  const data = await api('/patients/' + encodeURIComponent(patient.mrn) + '/readings');
+  el('window-hours').textContent = data.correction_window_hours;
+  readingsById = Object.fromEntries(data.readings.map(r => [r.id, r]));
+  renderHistory(data.readings);
+  el('trend-legend').textContent = '';
+  if (data.readings.length) el('trend-legend').appendChild(trendLegend());
+  trendCharts(el('trends'), data.readings, ranges);
+}
+
+function renderHistory(rows) {
+  const box = el('history');
+  box.textContent = '';
+  if (!rows.length) { box.appendChild(make('p', 'empty', 'No readings filed for this patient yet.')); return; }
+  const table = simpleTable(rows.slice().reverse(), [
+    ['When measured', r => formatWhen(r.measured_at)],
+    ['Vital', r => SHORT[r.field_name] || r.field_name],
+    ['Value', r => typedValue(r)],
+    ['Result', r => severityTag(r.rule_severity)],
+    ['Entered by', r => r.entered_by_name ? r.entered_by_name + ' (' + (ROLE_SHORT[r.entered_by_role] || r.entered_by_role) + ')' : 'Unknown (before logins)'],
+    ['Record', r => recordCell(r)],
+    ['', r => correctButton(r)]
+  ], 'history');
+  // Strike through replaced values
+  const trs = table.querySelectorAll('tbody tr');
+  rows.slice().reverse().forEach((r, i) => {
+    if (r.status === 'corrected') trs[i].classList.add('superseded');
+    trs[i].children[2].classList.add('v');
+  });
+  box.appendChild(table);
+}
+
+function recordCell(r) {
+  const div = make('div', 'sig');
+  if (r.status === 'corrected') div.textContent = 'Replaced by a correction';
+  else if (r.corrects_event_id) {
+    div.textContent = 'Correction signed by ' + (r.signed_by_name || 'unknown') + ', ' + formatWhen(r.signed_at) +
+      '. Reason: ' + (REASON_LABELS[r.correction_reason] || r.correction_reason) + ' — ' + (r.correction_note || '');
+  } else div.textContent = 'Filed ' + formatWhen(r.timestamp);
+  return div;
+}
+
+function correctButton(r) {
+  if (r.status === 'corrected') return '';
+  if (!r.can_correct) { const s = make('span', 'sig', r.correct_blocked_reason || ''); return s; }
+  const b = make('button', 'quiet', 'Correct');
+  b.type = 'button';
+  b.addEventListener('click', () => openCorrection(r));
+  return b;
+}
+
+// flowsheet
+function buildFlowsheet() {
+  const body = el('vitals');
+  body.textContent = '';
+  for (const v of VITALS) {
+    const tr = make('tr'); tr.id = 'row-' + v.key;
+    tr.appendChild(make('td', '', v.label));
+    const valueTd = make('td'); const cell = make('div', 'valuecell');
+    const input = make('input');
+    input.id = 'v-' + v.key; input.type = 'number'; input.step = 'any'; input.inputMode = 'decimal'; input.autocomplete = 'off';
+    input.setAttribute('aria-label', v.label);
+    input.addEventListener('keydown', e => { if (e.key === 'Enter') checkVitals(); });
+    input.addEventListener('input', vitalsEdited);
+    cell.appendChild(input);
+    if (v.unit === 'temp') {
+      const unit = make('select'); unit.id = 'u-temperature_f'; unit.setAttribute('aria-label', 'Temperature unit');
+      unit.appendChild(new Option('°F', 'F')); unit.appendChild(new Option('°C', 'C'));
+      unit.addEventListener('change', vitalsEdited);
+      cell.appendChild(unit);
+    } else cell.appendChild(make('span', 'unit', v.unit));
+    valueTd.appendChild(cell); tr.appendChild(valueTd);
+    const rangeTd = make('td', 'range', '—'); rangeTd.id = 'r-' + v.key; tr.appendChild(rangeTd);
+    const flagTd = make('td'); flagTd.id = 'f-' + v.key; tr.appendChild(flagTd);
+    body.appendChild(tr);
+  }
+}
+
+function currentReadings() {
+  return VITALS.filter(v => el('v-' + v.key).value.trim() !== '').map(v => {
+    const r = { field: v.key, value: parseFloat(el('v-' + v.key).value) };
+    if (v.key === 'temperature_f') r.unit = el('u-temperature_f').value;
+    return r;
+  });
+}
+
+function setCheckState(text, cls) { el('check-state').textContent = text; el('check-state').className = 'check-state ' + (cls || ''); }
+
+// Any edit after a check means the check no longer matches the form: check again before filing
+function vitalsEdited() {
+  if (lastCheck !== null) {
+    lastCheck = null;
+    el('file-btn').disabled = true;
+    for (const v of VITALS) clearRowFlag(v.key);
+    setCheckState('Values changed. Check again before filing.', 'stale');
+  }
+}
+
+function clearRowFlag(key) { el('row-' + key).className = ''; el('f-' + key).textContent = ''; }
+
+function clearVitals() {
+  for (const v of VITALS) { el('v-' + v.key).value = ''; clearRowFlag(v.key); }
+  el('u-temperature_f').value = 'F';
+  lastCheck = null; el('file-btn').disabled = true;
+}
+
+function fillExample(name) {
+  const sets = {
+    normal:  { systolic_bp: 118, diastolic_bp: 76, heart_rate: 72, respiratory_rate: 16, oxygen_saturation: 98, temperature_f: 98.4, unit: 'F' },
+    crisis:  { systolic_bp: 212, diastolic_bp: 124, heart_rate: 104, respiratory_rate: 20, oxygen_saturation: 96, temperature_f: 98.6, unit: 'F' },
+    typo:    { systolic_bp: 1200, diastolic_bp: 80, heart_rate: 7, respiratory_rate: 16, oxygen_saturation: 980, temperature_f: 98.6, unit: 'F' },
+    celsius: { systolic_bp: 122, diastolic_bp: 78, heart_rate: 88, respiratory_rate: 18, oxygen_saturation: 97, temperature_f: 38.9, unit: 'C' }
+  };
+  const set = sets[name];
+  clearVitals();
+  for (const v of VITALS) el('v-' + v.key).value = set[v.key];
+  el('u-temperature_f').value = set.unit;
+  setCheckState('Example filled in. Press Check.', '');
+  el('v-systolic_bp').focus();
+}
+
+function setRowFlag(key, data) {
+  const flagCell = el('f-' + key);
+  flagCell.textContent = '';
+  const sev = data.severity;
+  el('row-' + key).className = (sev === 'warning' || sev === 'critical' || sev === 'implausible') ? 'row-' + sev : '';
+  const arrow = data.direction === 'high' ? 'H' : data.direction === 'low' ? 'L' : '';
+  const text = sev === 'ok' ? 'Normal' : sev === 'warning' ? arrow : sev === 'critical' ? arrow + '!! Critical'
+             : sev === 'implausible' ? '? Check entry' : 'No range';
+  flagCell.appendChild(make('span', 'flag ' + sev, text));
+}
+
+// check, then file
+async function checkVitals() {
+  if (!patient) return;
+  const readings = currentReadings();
+  if (!readings.length) { renderAlerts([], ['Type at least one vital sign, then check.'], 'check'); return; }
+  setCheckState('Checking…', '');
+  el('check-btn').disabled = true;
+  try {
+    const data = await api('/vitals/check', { method: 'POST', body: { mrn: patient.mrn, readings } });
+    data.results.forEach(r => setRowFlag(r.field, r));
+    renderAlerts(withCrossChecks(data.results), [], 'check');
+    lastCheck = JSON.stringify(readings);
+    el('file-btn').disabled = false;
+    const problems = data.results.filter(r => r.severity !== 'ok').length;
+    setCheckState(problems ? 'Checked: review the alerts, fix any typo, or file as is.' : 'Checked: all normal. Ready to file.', 'ready');
+    el('file-btn').focus();
+  } catch (err) { renderAlerts([], [err.message], 'check'); setCheckState('', ''); }
+  finally { el('check-btn').disabled = false; }
+}
+
+async function fileVitals() {
+  const readings = currentReadings();
+  if (lastCheck === null || JSON.stringify(readings) !== lastCheck) {
+    setCheckState('Values changed. Check again before filing.', 'stale'); el('file-btn').disabled = true; return;
+  }
+  el('file-btn').disabled = true;
+  setCheckState('Filing…', '');
+  try {
+    const data = await api('/vitals/file', { method: 'POST', body: { mrn: patient.mrn, readings } });
+    renderAlerts(withCrossChecks(data.results), [], 'file');
+    clearVitals();
+    setCheckState('Filed ' + new Date().toLocaleTimeString([], { timeStyle: 'short' }) + '. Enter the next set, or correct an entry in the history below.', 'ready');
+    await loadHistory();
+    loadDashboard();
+  } catch (err) { renderAlerts([], [err.message], 'file'); el('file-btn').disabled = false; }
+}
+
+// Diastolic should never be at or above systolic
+function withCrossChecks(results) {
+  const out = results.slice();
+  const sys = results.find(r => r.field === 'systolic_bp');
+  const dia = results.find(r => r.field === 'diastolic_bp');
+  if (sys && dia && dia.normalized_value >= sys.normalized_value) {
+    out.push({ field: 'diastolic_bp', severity: 'implausible', crossCheck: true,
+      message: 'Diastolic (' + dia.normalized_value + ') is equal to or higher than systolic (' + sys.normalized_value + '). The two numbers may have been swapped.',
+      next_steps: { title: 'Blood pressure: likely entry error', steps: [
+        'Check which number is the top (systolic) and which is the bottom (diastolic).',
+        'If unsure, re-measure the blood pressure and enter the new reading.'] } });
+  }
+  return out;
+}
+
+function readable(message, field) { return (message || '').split(field).join(SHORT[field] || field); }
+
+function alertCard(r) {
+  const card = make('div', 'alert ' + (r.severity === 'unknown' ? '' : r.severity));
+  const steps = r.next_steps;
+  const title = make('div', 'title', steps ? steps.title : (SHORT[r.field] || r.field) + ': ' + (SEVERITY_LABELS[r.severity] || r.severity));
+  if (r.severity === 'critical') title.appendChild(make('span', 'badge', 'Act now'));
+  if (r.severity === 'implausible') title.appendChild(make('span', 'badge', 'Check entry'));
+  card.appendChild(title);
+  card.appendChild(make('div', 'msg', readable(r.message, r.field)));
+  if (steps && steps.steps && steps.steps.length) {
+    const who = steps.for_role ? ' (for ' + (ROLE_SHORT[steps.for_role] || steps.for_role) + ')' : '';
+    card.appendChild(make('div', 'small', (r.severity === 'implausible' ? 'Before acting' : 'Next steps') + who + ':'));
+    const ol = make('ol');
+    for (const s of steps.steps) ol.appendChild(make('li', '', s));
+    card.appendChild(ol);
+  }
+  const dup = r.duplicate;
+  if (dup && ['possible_duplicate', 'probable_duplicate', 'exact_duplicate'].includes(dup.duplicate_status)) {
+    card.appendChild(make('div', 'small', 'Repeat entry check: ' + DUPLICATE_LABELS[dup.duplicate_status] + ' (' + (dup.reasons || []).join(', ') + '). ' + (dup.note || '')));
+  }
+  return card;
+}
+
+function renderAlerts(results, problems, stage) {
+  const box = el('alerts');
+  box.textContent = '';
+  const time = new Date().toLocaleTimeString([], { timeStyle: 'short' });
+  el('alerts-when').textContent = results.length ? (stage === 'file' ? 'Filed ' : 'Checked, waiting to be filed · ') + time : '';
+  const groups = [
+    { sev: 'critical', title: 'Possible medical emergency' },
+    { sev: 'implausible', title: 'Likely entry errors — check before acting' },
+    { sev: 'warning', title: 'Outside normal range' },
+    { sev: 'unknown', title: 'No reference range' }
+  ];
+  for (const g of groups) {
+    const items = results.filter(r => r.severity === g.sev);
+    if (!items.length) continue;
+    const wrap = make('div', 'alert-group');
+    wrap.appendChild(make('p', 'group-title ' + g.sev, g.title));
+    for (const r of items) wrap.appendChild(alertCard(r));
+    box.appendChild(wrap);
+  }
+  const repeats = results.filter(r => r.severity === 'ok' && r.duplicate &&
+    ['possible_duplicate', 'probable_duplicate', 'exact_duplicate'].includes(r.duplicate.duplicate_status));
+  if (repeats.length) {
+    const wrap = make('div', 'alert-group');
+    wrap.appendChild(make('p', 'group-title warning', 'Possible repeat entries'));
+    for (const r of repeats) {
+      const card = make('div', 'alert warning');
+      card.appendChild(make('div', 'title', (SHORT[r.field] || r.field) + ': ' + DUPLICATE_LABELS[r.duplicate.duplicate_status]));
+      card.appendChild(make('div', 'msg', 'Why: ' + (r.duplicate.reasons || []).join(', ') + '.'));
+      card.appendChild(make('div', 'small', r.duplicate.note || ''));
+      wrap.appendChild(card);
+    }
+    box.appendChild(wrap);
+  }
+  if (results.length && results.every(r => r.severity === 'ok') && !repeats.length) {
+    const card = make('div', 'alert ok');
+    card.appendChild(make('div', 'title', stage === 'file' ? 'Filed. All vitals are within the normal range for this patient.'
+                                                           : 'All vitals are within the normal range for this patient.'));
+    box.appendChild(card);
+  }
+  for (const p of problems) { const card = make('div', 'alert'); card.appendChild(make('div', '', p)); box.appendChild(card); }
+}
+
+// corrections
+let correcting = null;
+
+function openCorrection(r) {
+  correcting = r;
+  el('correct-form').reset();
+  el('k-preview').textContent = ''; el('k-error').textContent = '';
+  el('correct-original').textContent = 'Original: ' + (SHORT[r.field_name] || r.field_name) + ' ' + typedValue(r) +
+    ', measured ' + formatWhen(r.measured_at) + ', ' + (SEVERITY_LABELS[r.rule_severity] || r.rule_severity) + '.';
+  el('k-sig-text').textContent = 'By entering your password you sign this correction as ' + me.first_name + ' ' + me.last_name +
+    ' (' + (ROLE_SHORT[me.role] || me.role) + '). The date and time are recorded by the server. The original reading is kept.';
+  const fieldSel = el('k-field'); fieldSel.textContent = '';
+  for (const v of VITALS) if (v.key !== r.field_name) fieldSel.appendChild(new Option(v.short, v.key));
+  reasonChanged();
+  el('correct-dialog').showModal();
+  el('k-value').focus();
+}
+
+function correctionField() { return el('k-reason').value === 'wrong_vital' ? el('k-field').value : correcting.field_name; }
+
+function reasonChanged() {
+  const reason = el('k-reason').value;
+  el('k-field-row').hidden = reason !== 'wrong_vital';
+  el('k-mrn-row').hidden = reason !== 'wrong_patient';
+  const optional = reason === 'wrong_vital' || reason === 'wrong_patient';
+  el('k-value-hint').textContent = optional ? 'Leave empty to keep the same number (' + typedValue(correcting) + ').' : '';
+  const isTemp = correctionField() === 'temperature_f';
+  el('k-unit').hidden = !isTemp;
+  el('k-unit-label').textContent = isTemp ? '' : (UNIT[correctionField()] || '');
+  if (isTemp && correcting.submitted_unit) el('k-unit').value = correcting.submitted_unit;
+  el('k-preview').textContent = '';
+}
+el('k-reason').addEventListener('change', reasonChanged);
+el('k-field').addEventListener('change', reasonChanged);
+
+function correctionReading() {
+  const typed = el('k-value').value.trim();
+  const field = correctionField();
+  const reading = { field };
+  if (typed !== '') reading.value = parseFloat(typed);
+  else reading.value = correcting.submitted_value !== null ? correcting.submitted_value : correcting.value;
+  if (field === 'temperature_f') reading.unit = typed !== '' ? el('k-unit').value : (correcting.submitted_unit || el('k-unit').value);
+  return { reading, typed };
+}
+
+el('k-check').addEventListener('click', async () => {
+  el('k-error').textContent = ''; el('k-preview').textContent = '';
+  const { reading } = correctionReading();
+  const mrn = el('k-reason').value === 'wrong_patient' ? el('k-mrn').value.trim() : patient.mrn;
+  if (!mrn) { el('k-error').textContent = 'Enter the MRN of the right patient.'; return; }
+  try {
+    const data = await api('/vitals/check', { method: 'POST', body: { mrn, readings: [reading] } });
+    const r = data.results[0];
+    const box = el('k-preview');
+    if (el('k-reason').value === 'wrong_patient') box.appendChild(make('div', 'small', 'Right patient: ' + data.patient.last_name.toUpperCase() + ', ' + data.patient.first_name + ' · DOB ' + formatDob(data.patient.dob)));
+    box.appendChild(alertCard({ ...r, field: reading.field }));
+  } catch (err) { el('k-error').textContent = err.message; }
+});
+
+el('k-sign').addEventListener('click', async () => {
+  el('k-error').textContent = '';
+  const { typed } = correctionReading();
+  const body = { reason: el('k-reason').value, note: el('k-note').value, password: el('k-pass').value };
+  if (typed !== '') body.value = parseFloat(typed);
+  if (correctionField() === 'temperature_f' && typed !== '') body.unit = el('k-unit').value;
+  if (body.reason === 'wrong_vital') body.field = el('k-field').value;
+  if (body.reason === 'wrong_patient') body.target_mrn = el('k-mrn').value.trim();
+  if (!body.note.trim()) { el('k-error').textContent = 'Write a short explanation.'; return; }
+  if (!body.password) { el('k-error').textContent = 'Enter your password to sign.'; return; }
+  el('k-sign').disabled = true;
+  try {
+    const result = await api('/vitals/' + correcting.id + '/correct', { method: 'POST', body });
+    el('correct-dialog').close();
+    renderAlerts([{ ...result, field: result.field }], [], 'file');
+    el('alerts-when').textContent = 'Correction signed ' + new Date().toLocaleTimeString([], { timeStyle: 'short' });
+    await loadHistory();
+    loadDashboard();
+  } catch (err) { el('k-error').textContent = err.message; }
+  finally { el('k-sign').disabled = false; el('k-pass').value = ''; }
+});
+
+// edit patient details
+const FIELD_LABELS = { first_name: 'First name', last_name: 'Last name', dob: 'Date of birth', sex: 'Sex' };
+function showDetail(field, value) {
+  if (field === 'dob') return formatDob(value);
+  if (field === 'sex') return value === 'F' ? 'Female' : value === 'M' ? 'Male' : value;
+  return value;
+}
+
+el('edit-btn').addEventListener('click', () => {
+  if (!patient) return;
+  el('e-mrn').textContent = 'MRN ' + patient.mrn + (patient.created_at ? ' · created ' + formatWhen(patient.created_at) : '');
+  el('e-last').value = patient.last_name; el('e-first').value = patient.first_name;
+  el('e-dob').value = patient.dob; el('e-sex').value = patient.sex;
+  el('e-reason').value = ''; el('e-error').textContent = ''; el('e-matches').textContent = '';
+  loadEditHistory();
+  el('edit-dialog').showModal();
+  el('e-last').focus();
+});
+// Changing a field after a look-alike warning means the warning no longer applies
+for (const id of ['e-last', 'e-first', 'e-dob', 'e-sex']) el(id).addEventListener('input', () => { el('e-matches').textContent = ''; });
+el('e-save').addEventListener('click', () => saveDetails(false));
+
+async function loadEditHistory() {
+  const box = el('e-history'); box.textContent = '';
+  try {
+    const edits = await api('/patients/' + encodeURIComponent(patient.mrn) + '/edits');
+    if (!edits.length) { box.appendChild(make('p', 'empty', 'No changes since the record was created.')); return; }
+    box.appendChild(simpleTable(edits, [
+      ['When', e => formatWhen(e.edited_at)],
+      ['Change', e => Object.entries(e.changes).map(([f, c]) => FIELD_LABELS[f] + ': ' + showDetail(f, c.from) + ' → ' + showDetail(f, c.to)).join('; ')],
+      ['Reason', e => e.reason],
+      ['By', e => e.edited_by ? e.edited_by + ' (' + (ROLE_SHORT[e.edited_by_role] || '') + ')' : 'Unknown']
+    ], 'history'));
+  } catch (err) { box.appendChild(make('p', 'error', err.message)); }
+}
+
+async function saveDetails(confirmed) {
+  el('e-error').textContent = '';
+  if (!el('edit-form').reportValidity()) return;
+  const before = { dob: patient.dob, sex: patient.sex };
+  const body = { first_name: el('e-first').value, last_name: el('e-last').value, dob: el('e-dob').value,
+                 sex: el('e-sex').value, reason: el('e-reason').value, confirm: confirmed };
+  try {
+    const updated = await api('/patients/' + encodeURIComponent(patient.mrn) + '/details', { method: 'POST', body });
+    patient = Object.assign(patient, updated);
+    fillBanner(patient);
+    el('edit-dialog').close();
+    // The normal ranges depend on age and sex: reload them, and make the next filing re-check
+    if (updated.dob !== before.dob || updated.sex !== before.sex) {
+      await loadRanges();
+      if (lastCheck !== null) {
+        lastCheck = null; el('file-btn').disabled = true;
+        setCheckState('Patient details changed. Check again before filing.', 'stale');
+      }
+    }
+  } catch (err) {
+    if (err.status === 409 && err.detail && err.detail.matches) return showEditMatches(err.detail.matches);
+    el('e-error').textContent = err.message;
+  }
+}
+
+// The new details look like another patient: list them, and let the clinician confirm
+function showEditMatches(matches) {
+  const box = el('e-matches'); box.textContent = '';
+  const exact = matches.some(m => m.exact);
+  const card = make('div', 'alert ' + (exact ? 'critical' : 'warning'));
+  card.appendChild(make('div', 'title', exact ? 'Another patient has the same name, date of birth, and sex' : 'Looks like another existing patient'));
+  card.appendChild(make('div', 'msg', 'If this is the same person, close this box and ask an admin to merge the two records instead.'));
+  box.appendChild(card);
+  box.appendChild(simpleTable(matches, [
+    ['Name', m => m.last_name.toUpperCase() + ', ' + m.first_name], ['MRN', m => m.mrn], ['DOB', m => formatDob(m.dob)],
+    ['Sex', m => m.sex], ['Why listed', m => m.reasons.join(', ')]], 'history'));
+  const go = make('button', 'quiet', 'These are different people. Save changes');
+  go.type = 'button'; go.style.marginTop = '10px';
+  go.addEventListener('click', () => saveDetails(true));
+  box.appendChild(go);
+}
+
+// activation code
+el('code-btn').addEventListener('click', async () => {
+  try {
+    const c = await api('/patients/' + encodeURIComponent(patient.mrn) + '/activation-code', { method: 'POST' });
+    el('code-name').textContent = patient.first_name + ' ' + patient.last_name;
+    el('code-value').textContent = c.code;
+    el('code-expires').textContent = formatWhen(c.expires_at);
+    el('code-dialog').showModal();
+  } catch (err) { el('search-error').textContent = err.message; }
+});
+
+// dashboard
 async function loadDashboard() {
   try {
-    const counts = await (await fetch('/analytics/alerts-by-severity')).json();
-    for (const key of ['ok', 'warning', 'critical', 'unknown']) {
-      el('c-' + key).textContent = counts[key] || 0;
-    }
-
-    const dups = await (await fetch('/analytics/duplicates')).json();
+    const counts = await api('/analytics/alerts-by-severity');
+    for (const key of ['ok', 'warning', 'critical', 'implausible', 'unknown']) el('c-' + key).textContent = counts[key] || 0;
+    const dups = await api('/analytics/duplicates');
     el('c-dup').textContent = dups.total_flagged || 0;
+  } catch (err) { console.log('Dashboard load failed', err); }
+  loadRecent();
+}
 
-    const rows = await (await fetch('/analytics/recent-alerts')).json();
+// My recent entries, with the From / To filters
+const recentFilter = recentFilters(el('recent-filters'), loadRecent, { who: false, noun: 'entries' });
+
+async function loadRecent() {
+  try {
+    const rows = await api('/vitals/my-entries' + recentFilter.query());
+    recentFilter.describe(rows);
     const body = el('recent');
     body.textContent = '';
     for (const r of rows) {
-      const tr = document.createElement('tr');
-      // Older rows were saved before unit conversion existed, so fall back to value
-      const typed = (r.submitted_value !== null ? r.submitted_value : r.value) + ' ' + (r.submitted_unit || '');
-      const cells = [r.timestamp, FIELD_LABELS[r.field_name] || r.field_name, typed, r.value];
-      for (const text of cells) {
-        const td = document.createElement('td');
-        td.textContent = text;
-        tr.appendChild(td);
-      }
-      // Result tag
-      const resultCell = document.createElement('td');
-      const tag = document.createElement('span');
-      tag.className = 'tag ' + r.rule_severity;
-      tag.textContent = r.rule_severity;
-      resultCell.appendChild(tag);
-      tr.appendChild(resultCell);
-      // Repeat entry check
-      const dupCell = document.createElement('td');
-      dupCell.textContent = DUPLICATE_LABELS[r.duplicate_status] || 'Not checked';
-      tr.appendChild(dupCell);
+      const tr = make('tr');
+      if (r.status === 'corrected') tr.classList.add('superseded');
+      const when = make('td', '', r.time_ago || r.timestamp); when.title = formatWhen(r.timestamp); tr.appendChild(when);
+      // The patient, as a button that opens their chart at the top of the page
+      const who = make('td');
+      const open = make('button', 'link', (r.last_name ? r.last_name.toUpperCase() + ', ' + r.first_name + ' · ' : '') + r.mrn);
+      open.type = 'button';
+      open.addEventListener('click', async () => { await openPatient(r.mrn); window.scrollTo({ top: 0, behavior: 'smooth' }); });
+      who.appendChild(open); tr.appendChild(who);
+      tr.appendChild(make('td', '', SHORT[r.field_name] || r.field_name));
+      tr.appendChild(make('td', 'v', typedValue(r)));
+      tr.appendChild(make('td', 'v', r.value));
+      const resultCell = make('td'); resultCell.appendChild(severityTag(r.rule_severity)); tr.appendChild(resultCell);
+      tr.appendChild(make('td', '', DUPLICATE_LABELS[r.duplicate_status] || 'Not checked'));
       body.appendChild(tr);
     }
-  } catch (err) {
-    console.log('Dashboard load failed', err);
-  }
+  } catch (err) { recentFilter.showError(err.message); }
 }
 
-// Pressing Enter in the value box checks the reading
-el('value').addEventListener('keydown', function (event) {
-  if (event.key === 'Enter') checkReading();
-});
+// start up
+el('check-btn').addEventListener('click', checkVitals);
+el('file-btn').addEventListener('click', fileVitals);
+el('clear-btn').addEventListener('click', () => { clearVitals(); setCheckState('Cleared.', ''); });
+for (const b of document.querySelectorAll('[data-example]')) b.addEventListener('click', () => fillExample(b.dataset.example));
 
-// Run these once when the page opens
+buildFlowsheet();
 checkSystem();
-loadFields();
-loadDashboard();
+(async () => {
+  me = await loadUserBar(el('userbar'));
+  loadDashboard();
+  setInterval(loadDashboard, 60000);
+  // Reopen the patient after a page refresh (#MRN in the address)
+  const mrn = location.hash.slice(1);
+  if (/^\d{6,12}$/.test(mrn)) openPatient(mrn);
+})();
 </script>
 </body>
 </html>

@@ -2,10 +2,8 @@ import os
 from dotenv import load_dotenv
 from sqlalchemy import create_engine, text
 
-# Load environment variables from .env file
 load_dotenv()
 
-# Build the database engine using environment variables
 engine = create_engine(
     f"mysql+pymysql://{os.getenv('DB_USER')}:{os.getenv('DB_PASSWORD')}@{os.getenv('DB_HOST')}/{os.getenv('DB_NAME')}"
 )

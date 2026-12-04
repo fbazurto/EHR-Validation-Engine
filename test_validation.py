@@ -1,8 +1,7 @@
-# pytest is the testing library — run all tests with: pytest test_validation.py
+# Run: venv\Scripts\python.exe -m pytest test_validation.py -v
 import pytest
 from validation_service import ValidationService
 
-# Create one ValidationService instance to use across all tests
 vs = ValidationService()
 
 def test_normal_bp():
@@ -53,6 +52,15 @@ def test_unknown_field():
     assert result["severity"] == "unknown"
     assert result["valid"] == False
 
-# to install pytest: venv\Scripts\python.exe -m pip install pytest pymysql sqlalchemy python-dotenv
-# to test: open connection to ehr database 
-# and run:  venv\Scripts\python.exe -m pytest test_validation.py -v
+def test_impossible_bp_is_entry_error_not_critical():
+    # 1200 is not a real blood pressure: it is a typo, so it must not be "critical"
+    result = vs.validate_vital("systolic_bp", 1200, 45, "F")
+    assert result["severity"] == "implausible"
+    assert result["valid"] == False
+    assert result["next_steps"]["urgency"] == "check_entry"
+
+def test_critical_bp_has_emergency_next_steps():
+    # 225 is possible and dangerous: critical, with escalation steps
+    result = vs.validate_vital("systolic_bp", 225, 45, "F")
+    assert result["direction"] == "high"
+    assert result["next_steps"]["urgency"] == "emergency"
